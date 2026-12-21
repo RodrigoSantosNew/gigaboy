@@ -1,0 +1,23 @@
+{
+  "name": "GigaBoy — Controle de OS e Visitas",
+  "short_name": "GigaBoy",
+  "description": "Controle de Ordens de Serviço e Visitas em Campo",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#0f2342",
+  "icons": [
+    {
+      "src": "assets/gigaboy-mascote.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/gigaboy-mascote.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

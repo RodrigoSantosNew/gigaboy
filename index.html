@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f2342" />
+  <title>GigaBoy — Controle de OS e Visitas</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="assets/gigaboy-mascote.png" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-avatar">
+          <img
+            src="assets/gigaboy-mascote.png"
+            alt="Mascote GigaBoy"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+          />
+          <span class="avatar-fallback" aria-hidden="true">GB</span>
+        </div>
+        <div class="brand-text">
+          <h1>GigaBoy</h1>
+          <p class="slogan">Controle de OS e Visitas</p>
+        </div>
+      </div>
+
+      <div id="header-controls" class="header-controls">
+        <div id="master-view-switcher" class="view-switcher hidden" role="tablist" aria-label="Alternar visão">
+          <button
+            id="btn-view-motoboy"
+            class="switch-btn active"
+            type="button"
+            role="tab"
+            data-view="motoboy"
+          >
+            Motoboy
+          </button>
+          <button
+            id="btn-view-admin"
+            class="switch-btn"
+            type="button"
+            role="tab"
+            data-view="admin"
+          >
+            Administrativo
+          </button>
+        </div>
+
+        <span id="header-user-badge" class="user-badge hidden"></span>
+
+        <button
+          id="btn-manage-users"
+          class="btn-reset hidden"
+          type="button"
+          title="Cadastrar ou desativar funcionários"
+        >
+          Usuários
+        </button>
+
+        <button
+          id="btn-reset-demo"
+          class="btn-reset hidden"
+          type="button"
+          style="display:none;"
+        >
+          Resetar
+        </button>
+
+        <button
+          id="btn-logout"
+          class="btn-reset hidden"
+          type="button"
+          title="Trocar usuário / Sair"
+        >
+          Sair
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- Tela de Login -->
+    <section id="view-login" class="view-section" aria-label="Entrar no GigaBoy">
+      <div class="login-card card">
+        <img
+          src="assets/gigaboy-mascote.png"
+          alt="Mascote GigaBoy"
+          class="login-mascot"
+          onerror="this.style.display='none';"
+        />
+        <h2 style="margin:6px 0 2px;">Entrar no GigaBoy</h2>
+        <p style="margin:0 0 16px;color:#5b6b84;font-size:0.9rem;">Use seu usuário de Administrativo ou Motoboy.</p>
+
+        <form id="login-form">
+          <div class="form-field" style="text-align:left;">
+            <label for="login-usuario">Usuário</label>
+            <input id="login-usuario" type="text" autocomplete="username" placeholder="Ex.: admin ou rodrigo" required />
+          </div>
+          <div class="form-field" style="text-align:left;">
+            <label for="login-senha">Senha</label>
+            <input id="login-senha" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg" style="width:100%;margin-top:6px;">Entrar</button>
+        </form>
+
+        <div class="login-hint">
+          <div><strong>Acesso de teste:</strong></div>
+          <div>Administrativo: <code>admin</code> / senha <code>1234</code></div>
+          <div>Motoboy: <code>rodrigo</code> / senha <code>1234</code></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Visão Administrativa (Desktop) -->
+    <section id="view-admin" class="view-section" aria-label="Visão Administrativa"></section>
+
+    <!-- Visão Motoboy (Celular) -->
+    <section id="view-motoboy" class="view-section" aria-label="Visão Motoboy"></section>
+  </main>
+
+  <!-- Modal genérico (Prévia CSV / Detalhe da OS) -->
+  <div id="app-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="app-modal-content" class="modal-card"></div>
+  </div>
+
+  <!-- Overlay curto de animação (Acelerando / Empinando), clicável para fechar -->
+  <div id="anim-overlay" class="anim-overlay hidden" title="Clique para fechar">
+    <div class="anim-overlay-card">
+      <div id="anim-overlay-sprite"></div>
+      <p id="anim-overlay-text" class="anim-overlay-text"></p>
+      <span class="anim-overlay-hint">Clique em qualquer lugar para continuar</span>
+    </div>
+  </div>
+
+  <!-- Toast de feedback -->
+  <div id="app-toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Área exclusiva para impressão -->
+  <div id="print-area" class="print-area"></div>
+
+  <script defer src="js/models/data.model.js"></script>
+  <script defer src="js/services/supabase.service.js"></script>
+  <script defer src="js/models/auth.model.js"></script>
+  <script defer src="js/models/order.model.js"></script>
+  <script defer src="js/vendor/pdf.min.js"></script>
+  <script defer src="js/services/pdf.service.js"></script>
+  <script defer src="js/services/csv.service.js"></script>
+  <script defer src="js/views/ui.view.js"></script>
+  <script defer src="js/views/admin.view.js"></script>
+  <script defer src="js/views/motoboy.view.js"></script>
+  <script defer src="js/controllers/app.controller.js"></script>
+</body>
+</html>
