@@ -83,7 +83,7 @@ window.GigaBoyState = (function () {
   function defaultState() {
     return {
       activeView: "admin",
-      enviadasHoje: 8,
+      enviadasHoje: 0,
       adminFilterBairro: "todos",
       adminFilterConclusao: "todas",
       motoboySearch: "",
