@@ -164,6 +164,18 @@ textarea {
   background: rgba(255, 255, 255, 0.18);
 }
 
+.sync-pill-ok {
+  border-color: rgba(74, 222, 128, 0.65) !important;
+  background: rgba(22, 163, 74, 0.25) !important;
+  color: #dcfce7 !important;
+}
+
+.sync-pill-err {
+  border-color: rgba(248, 113, 113, 0.85) !important;
+  background: rgba(220, 38, 38, 0.45) !important;
+  color: #ffffff !important;
+}
+
 /* Container principal */
 .app-main {
   max-width: 1240px;

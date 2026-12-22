@@ -1,5 +1,5 @@
 // SERVICE: Leitor de PDF do MK Solutions (quem diria que eu ia ler PDF direto no navegador sem pagar API?!)
-// Funciona com o PDF.js da Mozilla — se der erro aqui, a culpa é do PDF torto haha
+// Agora turbinado pra pegar endereço de 2 linhas, referência da casa e o 2º endereço de retirada na descrição!
 window.GigaBoyPDF = (function () {
   function parseBrMoney(raw) {
     if (!raw) return 0;
@@ -49,14 +49,20 @@ window.GigaBoyPDF = (function () {
     });
   }
 
+  // Separa rua, número, bairro, cidade-UF e referência (mesmo quando quebra em 2 linhas no PDF!)
   function parseAddressLine(rawAddr) {
-    var clean = String(rawAddr || "").trim();
-    var ref = "";
+    var clean = String(rawAddr || "")
+      .replace(/\r?\n/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    var afterSlash = "";
     var slashIdx = clean.indexOf("/");
     if (slashIdx !== -1) {
-      ref = clean.slice(slashIdx + 1).trim();
+      afterSlash = clean.slice(slashIdx + 1).trim();
       clean = clean.slice(0, slashIdx).trim();
     }
+
     var parts = clean
       .split(",")
       .map(function (p) {
@@ -67,20 +73,87 @@ window.GigaBoyPDF = (function () {
     var rua = parts[0] || "Endereço não informado";
     var num = parts[1] || "";
     if (num) {
-      num = num.replace(/^N\.?\s*/i, "").trim();
+      num = num.replace(/^N[º°.]?\s*/i, "").trim();
       if (num) rua = rua + ", " + num;
     }
     var bairro = parts[2] || "Sem bairro";
     var cidade = parts[3] || "Coxim";
     var uf = parts[4] || "MS";
-    if (ref) {
-      rua = rua + " (" + ref + ")";
-    }
+
+    // No MK, o complemento/ponto de referência vem depois da UF (parts[5..]) e/ou depois da barra "/"
+    var extraParts = parts.slice(5);
+    if (afterSlash) extraParts.push(afterSlash);
+    var referencia = extraParts.join(" — ").replace(/^[-\s,/]+|[-\s,/]+$/g, "").trim();
+
     return {
       rua: rua,
       bairro: bairro,
       cidade: cidade + "-" + uf,
+      referencia: referencia,
     };
+  }
+
+  // Garimpa nas DESCRIÇÕES se tem um 2º endereço onde o equipamento deve ser retirado!
+  function extractPickupAddressFromDesc(descText, ruaCadastro) {
+    if (!descText) return "";
+    var lines = String(descText)
+      .split(/\r?\n/)
+      .map(function (l) {
+        return l.trim();
+      })
+      .filter(Boolean);
+
+    // 1) Procura frases explícitas tipo "RETIRAR EM: ...", "NOVO ENDEREÇO: ...", "MUDOU PARA ..."
+    var explicitMatch = descText.match(
+      /(?:RETIRAR\s+(?:NO\s+ENDERE[ÇC]O|NA|NO|EM)|NOVO\s+ENDERE[ÇC]O|ENDERE[ÇC]O\s+(?:DE\s+RETIRADA|ATUAL|NOVO)|MUDOU(?:-SE)?\s+PARA)\s*:?\s*([^\n*]+)/i
+    );
+    if (explicitMatch && explicitMatch[1]) {
+      var candExp = explicitMatch[1].replace(/[,.;\s]+$/g, "").trim();
+      if (candExp.length >= 5) return candExp;
+    }
+
+    // 2) Analisa linhas da descrição removendo os textos padrões de cobrança/equipamento do MK
+    var candidates = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      // Linhas financeiras padrão do MK começam com * (*ACORDO, *CANCELAMENTO, *SUJEITO...)
+      if (/^\*/.test(line)) continue;
+
+      var stripped = line
+        .replace(/RETIRADA\s*:\s*R\$\s*[\d.,]+/gi, " ")
+        .replace(/RETIRADA\s*:\s*(?:ONU|ONT|ROTEADOR|EQUIPAMENTOS?|FONTE|CABO)[A-ZÀ-Ú0-9\s\/+,-]*?(?=\.|MOTIVO:|RETIRADA:|$)/gi, " ")
+        .replace(/\b(?:ONU|ONT|ROTEADOR)\s+E\s+(?:ONU|ONT|ROTEADOR)\b\.?/gi, " ")
+        .replace(/MOTIVO\s*:\s*[^\s,;]+/gi, " ")
+        .replace(/\*?(?:ACORDO|PROPORCIONAL|CANCELAMENTO|SUJEITO\s+A\s+NEGATIVA[ÇC][ÃA]O)[^.\n]*\.?/gi, " ")
+        .replace(/^[,.;:\-\s]+|[,.;:\-\s]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!stripped || stripped.length < 5) continue;
+
+      // Verifica se sobrou cara de endereço (tem número ou palavra típica de rua/imóvel)
+      var looksLikeAddress =
+        /\b(?:R\.|RUA|AV\.?|AVENIDA|TRAV\.?|TRAVESSA|ALAMEDA|BR[\s-]?\d+|KITNET|KIT|CASA|APTO|APT|BLOCO|QD|QUADRA|LT|LOTE|N[º°.]?\s*\d+|BAIRRO|CENTRO|ESQUINA|FUNDOS)\b/i.test(
+          stripped
+        ) || (/[A-Za-zÀ-ú]{3,}/.test(stripped) && /\d+/.test(stripped));
+
+      if (looksLikeAddress) {
+        candidates.push(stripped);
+      }
+    }
+
+    if (!candidates.length) return "";
+    var picked = candidates.join(" - ").replace(/[,.;\s]+$/g, "").trim();
+
+    // Evita repetir caso seja idêntico à rua de cadastro
+    if (
+      ruaCadastro &&
+      picked.toLowerCase().replace(/[^a-z0-9]/g, "") ===
+        ruaCadastro.toLowerCase().replace(/[^a-z0-9]/g, "")
+    ) {
+      return "";
+    }
+    return picked;
   }
 
   function parseOsBlock(blockText, index) {
@@ -99,7 +172,11 @@ window.GigaBoyPDF = (function () {
     var operador = matchOne(/OPERADOR:\s*([^\n,]+)/i) || "MK";
     var cpf = matchOne(/CPF:\s*([0-9.\-\/]+)/i);
     var fone = matchOne(/FONE:\s*([0-9()\-\s]+)/i).replace(/\D/g, "");
-    var rawEndereco = matchOne(/ENDERE[ÇC]O:\s*([^\n]+)/i);
+
+    // Captura ENDEREÇO mesmo quando quebra em 2 ou 3 linhas até chegar em DADOS DA CONEXÃO
+    var rawEndereco = matchOne(
+      /ENDERE[ÇC]O:\s*([\s\S]+?)(?=\n\s*DADOS\s+DA\s+CONEX[ÃA]O:|\n\s*PLANO\s+DE\s+ACESSO:|$)/i
+    );
     var addr = parseAddressLine(rawEndereco);
 
     var plano = matchOne(/PLANO DE ACESSO:\s*([^\n]+)/i) || "Fibra";
@@ -108,6 +185,22 @@ window.GigaBoyPDF = (function () {
     var porta = matchOne(/PORTA:\s*([^,\n]+)/i) || "-";
     var login = matchOne(/LOGIN:\s*([^,\n]+?)(?:,|\s+MAC:|\n|$)/i) || "-";
     var mac = matchOne(/MAC:\s*([0-9A-Fa-f:]{11,17})/i) || "-";
+
+    // Captura o bloco completo de DESCRIÇÕES até DEBITOS ou ( )MUDOU-SE ou linha 01:
+    var descricaoCompleta = matchOne(
+      /DESCRI[ÇC][ÕO]ES?:\s*([\s\S]+?)(?=\n\s*DEBITOS:|\n\s*\(\s*\)\s*MUDOU-SE|\n\s*01:|$)/i
+    )
+      .replace(/\r?\n/g, "\n")
+      .trim();
+
+    // Extrai qual equipamento o MK pediu pra retirar (ex: "ONU E ROTEADOR")
+    var equipFromDesc = matchOne(
+      /RETIRADA:\s*(?!R\$)([^.\n]+?)(?=\s+MOTIVO:|\.|RETIRADA:|\n|$)/i
+    );
+    var equipLabel = equipFromDesc || "ONU / Roteador";
+
+    // Detecta se tem um 2º endereço (endereço de retirada) dentro das DESCRIÇÕES
+    var enderecoRetirada = extractPickupAddressFromDesc(descricaoCompleta, addr.rua);
 
     var proporcional = parseBrMoney(matchOne(/PROPORCIONAL[^R$]*R\$\s*([\d.,]+)/i));
     var multa = parseBrMoney(matchOne(/MULTA[^R$]*R\$\s*([\d.,]+)/i));
@@ -131,12 +224,14 @@ window.GigaBoyPDF = (function () {
       var vm = faturas[i].match(/R\$\s*([\d.,]+)/i);
       if (vm && vm[1]) valorAtraso += parseBrMoney(vm[1]);
     }
-    if (!valorAtraso && proporcional) {
-      valorAtraso = proporcional;
+    if (!valorAtraso) {
+      var retMoney = matchOne(/RETIRADA\s*:\s*R\$\s*([\d.,]+)/i);
+      if (retMoney) valorAtraso = parseBrMoney(retMoney);
+      else if (proporcional) valorAtraso = proporcional;
     }
 
     return {
-      id: "OS-PDF-" + numeroOs + "-" + index,
+      id: "OS-MK-" + numeroOs,
       numeroOs: numeroOs,
       protocolo: protocolo,
       aberturaEm: abertura || new Date().toLocaleDateString("pt-BR"),
@@ -145,6 +240,9 @@ window.GigaBoyPDF = (function () {
       cpf: cpf,
       telefone: fone,
       rua: addr.rua,
+      referencia: addr.referencia || "",
+      enderecoRetirada: enderecoRetirada || "",
+      descricaoCompleta: descricaoCompleta || "",
       bairro: addr.bairro,
       cidade: addr.cidade,
       plano: plano,
@@ -166,8 +264,8 @@ window.GigaBoyPDF = (function () {
         valorEquipamento: valorEquip,
         serasa: serasa,
       },
-      equipamentosEsperados: [{ tipo: "Equip.", marca: "ONU / Roteador", modelo: "" }],
-      equipamentoEsperado: { marca: "ONU / Roteador", modelo: "" },
+      equipamentosEsperados: [{ tipo: "Retirada", marca: equipLabel, modelo: "" }],
+      equipamentoEsperado: { marca: equipLabel, modelo: "" },
       tentativas: [],
       status: "pendente",
       saidaEm: null,
@@ -216,14 +314,13 @@ window.GigaBoyPDF = (function () {
           return Promise.all(pagePromises);
         })
         .then(function (pagesText) {
+          // Junta páginas caso uma OS quebre no meio, depois fatia a cada "TIPO:"
+          var fullDocText = pagesText.join("\n");
+          var chunks = fullDocText.split(/(?=TIPO:\s)/i);
           var allBlocks = [];
-          for (var i = 0; i < pagesText.length; i++) {
-            var pageTxt = pagesText[i];
-            var chunks = pageTxt.split(/(?=TIPO:\s)/i);
-            for (var c = 0; c < chunks.length; c++) {
-              if (/CLIENTE:/i.test(chunks[c])) {
-                allBlocks.push(chunks[c]);
-              }
+          for (var c = 0; c < chunks.length; c++) {
+            if (/CLIENTE:/i.test(chunks[c])) {
+              allBlocks.push(chunks[c]);
             }
           }
 
@@ -255,5 +352,6 @@ window.GigaBoyPDF = (function () {
   return {
     parsePdfFile: parsePdfFile,
     parseOsBlock: parseOsBlock,
+    extractPickupAddressFromDesc: extractPickupAddressFromDesc,
   };
 })();

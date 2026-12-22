@@ -88,12 +88,19 @@ window.GigaBoyAdmin = (function () {
   }
 
   function triggerSendToMotoboy() {
-    window.GigaBoyState.simulateSendToRodrigo();
-    window.GigaBoyUI.showShortAnimation(
+    var ui = window.GigaBoyUI;
+    ui.showShortAnimation(
       "acelerando",
       getMotoboyTargetInfo().sendingMsg,
-      1600
+      1500
     );
+    window.GigaBoyState.simulateSendToRodrigo().then(function (res) {
+      if (res && res.ok && !res.localOnly) {
+        ui.showToast("Rota sincronizada na nuvem com sucesso!");
+      } else if (res && !res.ok) {
+        ui.showToast("Erro ao enviar para nuvem: " + (res.error || "verifique login"));
+      }
+    });
   }
 
   function openColumnMapperModal(headers, rows, autoMap) {
@@ -185,13 +192,18 @@ window.GigaBoyAdmin = (function () {
     }
 
     var rowsHtml = unique
-      .slice(0, 6)
+      .slice(0, 8)
       .map(function (os) {
+        var pickupBadge = os.enderecoRetirada
+          ? '<br><span style="color:#c2410c;font-weight:700;font-size:0.8rem;">Retirar em: ' +
+            ui.escapeHtml(os.enderecoRetirada) +
+            "</span>"
+          : "";
         return (
           "<tr>" +
           "<td><strong>" + ui.escapeHtml(os.numeroOs) + "</strong></td>" +
           "<td>" + ui.escapeHtml(os.cliente) + "</td>" +
-          "<td>" + ui.escapeHtml(os.rua) + "</td>" +
+          "<td>" + ui.escapeHtml(os.rua) + pickupBadge + "</td>" +
           "<td>" + ui.escapeHtml(os.bairro) + "</td>" +
           "</tr>"
         );
@@ -200,18 +212,21 @@ window.GigaBoyAdmin = (function () {
 
     ui.openModal(
       '<div class="modal-header">' +
-        '<div><h3 style="margin:0;">Arquivo pronto para importar</h3>' +
-        '<p style="margin:4px 0 0;color:#5b6b84;font-size:0.88rem;">Confira o resumo e clique para enviar a rota.</p></div>' +
+        '<div><h3 style="margin:0;">Arquivo(s) pronto(s) para importar</h3>' +
+        '<p style="margin:4px 0 0;color:#5b6b84;font-size:0.88rem;">Confira o resumo e clique para enviar direto para a nuvem.</p></div>' +
         '<button class="modal-close" type="button" onclick="window.GigaBoyUI.closeModal()">×</button>' +
       "</div>" +
       '<div class="stats-grid" style="margin-bottom:14px;">' +
         '<div class="stat-card" style="cursor:default;"><div class="stat-label">OS válidas</div><div class="stat-value">' + unique.length + "</div></div>" +
         '<div class="stat-card" style="cursor:default;"><div class="stat-label">Bairros</div><div class="stat-value">' + Object.keys(bairros).length + "</div></div>" +
-        '<div class="stat-card" style="cursor:default;"><div class="stat-label">Duplicadas ignoradas</div><div class="stat-value">' + dupes + "</div></div>" +
+        '<div class="stat-card" style="cursor:default;"><div class="stat-label">Duplicadas no arquivo</div><div class="stat-value">' + dupes + "</div></div>" +
       "</div>" +
-      '<div class="table-wrap"><table class="os-table"><thead><tr><th>OS</th><th>Cliente</th><th>Endereço</th><th>Bairro</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="os-table"><thead><tr><th>OS</th><th>Cliente</th><th>Endereço / Retirada</th><th>Bairro</th></tr></thead><tbody>' +
       rowsHtml +
       "</tbody></table></div>" +
+      '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:0.86rem;color:#475569;cursor:pointer;">' +
+        '<input type="checkbox" id="chk-replace-all-os" /> Substituir lista atual inteira (desmarcado = somar às OS já existentes)' +
+      "</label>" +
       '<div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">' +
         '<button class="btn btn-outline" type="button" onclick="window.GigaBoyUI.closeModal()">Cancelar</button>' +
         '<button class="btn btn-primary" type="button" id="btn-confirm-import-send">Importar e ' + ui.escapeHtml(getMotoboyTargetInfo().sendBtn) + "</button>" +
@@ -219,33 +234,74 @@ window.GigaBoyAdmin = (function () {
     );
 
     document.getElementById("btn-confirm-import-send").addEventListener("click", function () {
-      window.GigaBoyState.importOrders(parsedOrders, true);
+      var replaceAll = Boolean(document.getElementById("chk-replace-all-os").checked);
+      var impRes = window.GigaBoyState.importOrders(parsedOrders, replaceAll);
       ui.closeModal();
-      triggerSendToMotoboy();
+      ui.showShortAnimation("acelerando", getMotoboyTargetInfo().sendingMsg, 1500);
+      if (impRes && impRes.syncPromise) {
+        impRes.syncPromise.then(function (cloudRes) {
+          if (cloudRes && cloudRes.ok) {
+            ui.showToast("Sincronizado na nuvem! (" + unique.length + " OS prontas no celular)");
+          } else {
+            ui.showToast("Atenção — erro ao salvar na nuvem: " + ((cloudRes && cloudRes.error) || "verifique login"));
+          }
+        });
+      }
     });
   }
 
-  function handleImportedFile(file) {
+  // Aceita 1 ou VÁRIOS PDFs / CSVs arrastados de uma só vez!
+  function handleImportedFiles(fileList) {
     var ui = window.GigaBoyUI;
     var csv = window.GigaBoyCSV;
-    if (!file) return;
+    if (!fileList || !fileList.length) return;
 
-    var nameLower = (file.name || "").toLowerCase();
-    var isPdf = nameLower.endsWith(".pdf") || file.type === "application/pdf";
+    var files = Array.prototype.slice.call(fileList);
+    var pdfFiles = [];
+    var csvFiles = [];
 
-    if (isPdf) {
-      ui.showToast("Lendo PDF das OS...");
-      window.GigaBoyPDF.parsePdfFile(file, function (res) {
-        if (!res.ok) {
-          ui.showToast(res.error);
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      var nameLower = (f.name || "").toLowerCase();
+      if (nameLower.endsWith(".pdf") || f.type === "application/pdf") {
+        pdfFiles.push(f);
+      } else {
+        csvFiles.push(f);
+      }
+    }
+
+    if (pdfFiles.length > 0) {
+      ui.showToast("Lendo " + pdfFiles.length + " arquivo(s) PDF...");
+      var promises = pdfFiles.map(function (pf) {
+        return new Promise(function (resolve) {
+          window.GigaBoyPDF.parsePdfFile(pf, function (res) {
+            resolve(res);
+          });
+        });
+      });
+
+      Promise.all(promises).then(function (results) {
+        var combined = [];
+        var lastErr = "";
+        for (var r = 0; r < results.length; r++) {
+          if (results[r] && results[r].ok && results[r].orders) {
+            combined = combined.concat(results[r].orders);
+          } else if (results[r] && results[r].error) {
+            lastErr = results[r].error;
+          }
+        }
+        if (!combined.length) {
+          ui.showToast(lastErr || "Nenhuma OS encontrada nos PDFs.");
           return;
         }
-        openRealImportPreview(res.orders);
+        openRealImportPreview(combined);
       });
       return;
     }
 
-    csv.readFileAsTextSmart(file, function (text) {
+    var firstCsv = csvFiles[0];
+    if (!firstCsv) return;
+    csv.readFileAsTextSmart(firstCsv, function (text) {
       var parsed = csv.parseCsvText(text);
       if (!parsed.rows.length) {
         ui.showToast("O arquivo CSV está vazio ou inválido.");
@@ -291,6 +347,7 @@ window.GigaBoyAdmin = (function () {
         !q ||
         os.cliente.toLowerCase().indexOf(q) !== -1 ||
         os.rua.toLowerCase().indexOf(q) !== -1 ||
+        String(os.enderecoRetirada || "").toLowerCase().indexOf(q) !== -1 ||
         os.bairro.toLowerCase().indexOf(q) !== -1 ||
         String(os.numeroOs || "").toLowerCase().indexOf(q) !== -1 ||
         String(os.protocolo || "").toLowerCase().indexOf(q) !== -1;
@@ -373,10 +430,16 @@ window.GigaBoyAdmin = (function () {
         var extraInfo = notes.length
           ? "<br><span style='font-size:0.75rem;color:#5b6b84;'>" + ui.escapeHtml(notes.join(" • ")) + "</span>"
           : "";
+        var refLine = os.referencia
+          ? "<br><span style='font-size:0.76rem;color:#64748b;'>Ref: " + ui.escapeHtml(os.referencia) + "</span>"
+          : "";
+        var pickupLine = os.enderecoRetirada
+          ? "<br><span style='font-size:0.8rem;color:#c2410c;font-weight:700;'>Retirar em: " + ui.escapeHtml(os.enderecoRetirada) + "</span>"
+          : "";
         return (
           "<tr>" +
           "<td><strong>OS " + ui.escapeHtml(os.numeroOs || "-") + "</strong><br><span style='font-size:0.78rem;color:#5b6b84;'>Prot. " + ui.escapeHtml(os.protocolo) + "</span></td>" +
-          "<td><strong>" + ui.escapeHtml(os.cliente) + "</strong><br><span style='font-size:0.8rem;color:#5b6b84;'>" + ui.escapeHtml(os.rua) + "</span></td>" +
+          "<td><strong>" + ui.escapeHtml(os.cliente) + "</strong><br><span style='font-size:0.8rem;color:#5b6b84;'>" + ui.escapeHtml(os.rua) + "</span>" + refLine + pickupLine + "</td>" +
           "<td>" + ui.escapeHtml(os.bairro) + "</td>" +
           "<td>" + ui.escapeHtml(os.equipamentoEsperado.marca + " " + os.equipamentoEsperado.modelo) + "<br><span style='font-size:0.76rem;color:#5b6b84;'>CTO " + ui.escapeHtml(cx.cto || "-") + " • " + ui.escapeHtml(cx.mac || "-") + "</span></td>" +
           "<td><strong>" + st.formatCurrency(os.valorAtraso) + "</strong><br><span style='font-size:0.78rem;color:#5b6b84;'>" + os.diasAtraso + " dias</span></td>" +
@@ -398,8 +461,8 @@ window.GigaBoyAdmin = (function () {
       '<div class="admin-top-grid">' +
         '<div id="admin-dropzone" class="dropzone">' +
           "<h2>Importar OS (PDF ou CSV)</h2>" +
-          "<p>Arraste o arquivo <code>.pdf</code> ou <code>.csv</code> para cá ou clique no botão abaixo.</p>" +
-          '<input id="csv-file-input" type="file" accept=".pdf,.csv,application/pdf,text/csv" class="hidden" />' +
+          "<p>Arraste um ou vários arquivos <code>.pdf</code> / <code>.csv</code> para cá ou clique abaixo.</p>" +
+          '<input id="csv-file-input" type="file" multiple accept=".pdf,.csv,application/pdf,text/csv" class="hidden" />' +
           '<div class="dropzone-actions">' +
             '<button id="btn-escolher-csv" class="btn btn-primary btn-lg" type="button">Importar PDF / CSV</button>' +
             '<button id="btn-nova-os-admin" class="btn btn-secondary btn-lg" type="button">+ Nova OS rápida</button>' +
@@ -500,19 +563,20 @@ window.GigaBoyAdmin = (function () {
     dropzone.addEventListener("drop", function (e) {
       e.preventDefault();
       dropzone.classList.remove("dragover");
-      var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (file) {
-        handleImportedFile(file);
+      var files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length) {
+        handleImportedFiles(files);
       }
     });
 
     var fileInput = document.getElementById("csv-file-input");
     document.getElementById("btn-escolher-csv").addEventListener("click", function () {
+      fileInput.value = "";
       fileInput.click();
     });
     fileInput.addEventListener("change", function (e) {
-      var file = e.target.files && e.target.files[0];
-      if (file) handleImportedFile(file);
+      var files = e.target.files;
+      if (files && files.length) handleImportedFiles(files);
     });
 
     document.getElementById("btn-nova-os-admin").addEventListener("click", function () {
@@ -707,13 +771,16 @@ window.GigaBoyAdmin = (function () {
             '<div class="print-sec-title">IDENTIFICAÇÃO DO ASSINANTE:</div>' +
             "<div><strong>CLIENTE:</strong> " + ui.escapeHtml(os.cliente) + ", <strong>CPF:</strong> " + ui.escapeHtml(os.cpf || "-") + "</div>" +
             "<div><strong>FONE:</strong> " + ui.escapeHtml(os.telefone || "-") + "</div>" +
-            "<div><strong>ENDEREÇO:</strong> " + ui.escapeHtml(os.rua + ", " + os.bairro + ", " + os.cidade) + ui.escapeHtml(gpsText) + "</div>" +
+            "<div><strong>ENDEREÇO:</strong> " + ui.escapeHtml(os.rua + ", " + os.bairro + ", " + os.cidade + (os.referencia ? " / " + os.referencia : "")) + ui.escapeHtml(gpsText) + "</div>" +
+            (os.enderecoRetirada ? "<div><strong>ENDEREÇO DE RETIRADA (2º END.):</strong> " + ui.escapeHtml(os.enderecoRetirada) + "</div>" : "") +
             '<div class="print-sec-title">DADOS DA CONEXÃO:</div>' +
             "<div><strong>PLANO DE ACESSO:</strong> " + ui.escapeHtml(os.plano || "-") + "</div>" +
             "<div><strong>PONTO DE ACESSO:</strong> " + ui.escapeHtml((cx.olt || "-") + ", TIPO: " + (cx.tipo || "F") + ", CTO: " + (cx.cto || "-") + ", PORTA: " + (cx.porta || "-")) + "</div>" +
             "<div><strong>LOGIN:</strong> " + ui.escapeHtml(cx.login || "-") + " , <strong>MAC:</strong> " + ui.escapeHtml(cx.mac || "-") + "</div>" +
             '<div class="print-sec-title">DESCRIÇÕES:</div>' +
-            "<div>PROPORCIONAL: " + st.formatCurrency(fin.proporcional || 0) + " • MULTA: " + st.formatCurrency(fin.multa || 0) + " • EQUIPAMENTO: " + st.formatCurrency(fin.valorEquipamento || 0) + (fin.serasa ? " • *SUJEITO A NEGATIVAÇÃO NO SERASA." : "") + "</div>" +
+            (os.descricaoCompleta
+              ? '<div style="white-space:pre-line;">' + ui.escapeHtml(os.descricaoCompleta) + "</div>"
+              : "<div>PROPORCIONAL: " + st.formatCurrency(fin.proporcional || 0) + " • MULTA: " + st.formatCurrency(fin.multa || 0) + " • EQUIPAMENTO: " + st.formatCurrency(fin.valorEquipamento || 0) + (fin.serasa ? " • *SUJEITO A NEGATIVAÇÃO NO SERASA." : "") + "</div>") +
             (faturasTxt ? "<div><strong>DEBITOS:</strong> " + ui.escapeHtml(faturasTxt) + "</div>" : "") +
             '<div style="margin:8px 0 6px;"><strong>( ) MUDOU-SE - EQUIP. VISIVEL ( ) SIM ( ) NÃO</strong></div>' +
             linesHtml +

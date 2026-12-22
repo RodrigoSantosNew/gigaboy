@@ -1,4 +1,4 @@
-// MODEL: Estado das OS, regras de negócio e Memória da Casa (o cérebro do GigaBoy!)
+// MODEL: Estado das OS, sincronização real na nuvem e Memória da Casa (o cérebro do GigaBoy!)
 window.GigaBoyState = (function () {
   var HOUSE_MEMORY_KEY = "gigaboy-house-memory-v1";
   var listeners = [];
@@ -20,12 +20,10 @@ window.GigaBoyState = (function () {
     } catch (e) {}
   }
 
-  // Tira ponto e traço do CPF pra comparar bonitinho
   function normalizeCpf(cpf) {
     return String(cpf || "").replace(/\D/g, "");
   }
 
-  // Tira acento e vírgula do endereço pra achar a casa mesmo se digitarem diferente
   function normalizeAddrKey(rua, bairro) {
     var base = String(rua || "") + " " + String(bairro || "");
     return base
@@ -36,14 +34,13 @@ window.GigaBoyState = (function () {
       .trim();
   }
 
-  // Guarda foto da casa, GPS e histórico pra próxima vez que o motoboy voltar lá
   function updateHouseMemory(os, visitSummary) {
     if (!os) return;
     var cpfKey = normalizeCpf(os.cpf);
     var addrKey = normalizeAddrKey(os.rua, os.bairro);
 
     function applyToBucket(bucket, key) {
-      if (!key) return;
+      if (!key) return null;
       if (!bucket[key]) {
         bucket[key] = { fotoCasa: null, gpsCasa: null, historico: [] };
       }
@@ -60,11 +57,21 @@ window.GigaBoyState = (function () {
         });
         if (rec.historico.length > 10) rec.historico.length = 10;
       }
+      return rec;
     }
 
-    applyToBucket(houseMemory.byCpf, cpfKey);
-    applyToBucket(houseMemory.byAddr, addrKey);
+    var recCpf = applyToBucket(houseMemory.byCpf, cpfKey);
+    var recAddr = applyToBucket(houseMemory.byAddr, addrKey);
     saveHouseMemory();
+
+    if (window.GigaBoySupabase && window.GigaBoySupabase.isConnected()) {
+      if (cpfKey && recCpf) {
+        window.GigaBoySupabase.upsertHouseMemory("cpf:" + cpfKey, cpfKey, addrKey, recCpf);
+      }
+      if (addrKey && recAddr) {
+        window.GigaBoySupabase.upsertHouseMemory("addr:" + addrKey, cpfKey, addrKey, recAddr);
+      }
+    }
   }
 
   function getHouseMemoryForOrder(os) {
@@ -106,40 +113,61 @@ window.GigaBoyState = (function () {
   function saveState() {
     try {
       localStorage.setItem(window.GigaBoyData.STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      // Se lotar o localStorage de foto, não trava a tela
-    }
+    } catch (e) {}
   }
 
-  function notify(changedOrder, isBatchImport) {
-    saveState();
-    if (window.GigaBoySupabase && window.GigaBoySupabase.isConnected()) {
-      if (isBatchImport) {
-        window.GigaBoySupabase.upsertOrdersBatch(state.orders);
-      } else if (changedOrder) {
-        window.GigaBoySupabase.upsertOrder(changedOrder);
-      }
-    }
+  function renderListeners() {
     for (var i = 0; i < listeners.length; i++) {
       listeners[i](state);
     }
   }
 
+  function notify(changedOrder, isBatchImport) {
+    saveState();
+    renderListeners();
+    if (window.GigaBoySupabase && window.GigaBoySupabase.isConnected()) {
+      if (isBatchImport) {
+        return window.GigaBoySupabase.upsertOrdersBatch(state.orders);
+      } else if (changedOrder) {
+        return window.GigaBoySupabase.upsertOrder(changedOrder);
+      }
+    }
+    return Promise.resolve({ ok: true, localOnly: true });
+  }
+
   function syncFromCloud() {
     if (!window.GigaBoySupabase || !window.GigaBoySupabase.isConnected()) {
-      return Promise.resolve(false);
+      return Promise.resolve({ ok: false, error: "Não conectado na nuvem" });
     }
-    return window.GigaBoySupabase.fetchOrders().then(function (cloudOrders) {
-      if (Array.isArray(cloudOrders) && cloudOrders.length > 0) {
-        state.orders = cloudOrders;
-        state.enviadasHoje = cloudOrders.length;
-        saveState();
-        for (var i = 0; i < listeners.length; i++) {
-          listeners[i](state);
+    return Promise.all([
+      window.GigaBoySupabase.fetchOrders(),
+      window.GigaBoySupabase.fetchHouseMemory(),
+    ]).then(function (results) {
+      var ordersRes = results[0];
+      var memRows = results[1];
+
+      if (Array.isArray(memRows) && memRows.length > 0) {
+        for (var m = 0; m < memRows.length; m++) {
+          var row = memRows[m];
+          var recObj = {
+            fotoCasa: row.foto_casa_path || null,
+            gpsCasa: row.gps_casa || null,
+            historico: Array.isArray(row.historico) ? row.historico : [],
+          };
+          if (row.cpf) houseMemory.byCpf[row.cpf] = recObj;
+          if (row.addr_key) houseMemory.byAddr[row.addr_key] = recObj;
         }
-        return true;
+        saveHouseMemory();
       }
-      return false;
+
+      if (ordersRes && ordersRes.ok && Array.isArray(ordersRes.orders)) {
+        state.orders = ordersRes.orders;
+        state.enviadasHoje = ordersRes.orders.length;
+        saveState();
+        renderListeners();
+        return { ok: true, count: ordersRes.orders.length };
+      }
+      return ordersRes || { ok: false, error: "Erro ao sincronizar" };
     });
   }
 
@@ -153,61 +181,94 @@ window.GigaBoyState = (function () {
 
   function setView(view) {
     state.activeView = view === "motoboy" ? "motoboy" : "admin";
-    notify();
+    saveState();
+    renderListeners();
   }
 
   function resetDemo() {
     state = defaultState();
-    notify();
+    saveState();
+    renderListeners();
   }
 
   function setAdminFilters(bairro, conclusao) {
     if (typeof bairro === "string") state.adminFilterBairro = bairro;
     if (typeof conclusao === "string") state.adminFilterConclusao = conclusao;
-    notify();
+    saveState();
+    renderListeners();
   }
 
   function setMotoboySearch(query) {
     state.motoboySearch = query || "";
-    notify();
+    saveState();
+    renderListeners();
   }
 
+  // Botão "Enviar para Rodrigo / motoboy": força envio de todas as OS atuais para a nuvem!
   function simulateSendToRodrigo() {
     state.enviadasHoje = state.orders.length;
-    notify();
+    return notify(null, true);
   }
 
-  // Importa OS vindas de PDF ou CSV e já joga fora as repetidas
+  // Importa 1 ou vários PDFs/CSVs somando às OS existentes (sem apagar as anteriores!)
   function importOrders(newOrders, replaceExisting) {
     var base = replaceExisting ? [] : state.orders.slice();
-    var seen = {};
+    var indexByKey = {};
     for (var i = 0; i < base.length; i++) {
       var key = String(base[i].numeroOs || base[i].protocolo || base[i].id);
-      seen[key] = true;
+      indexByKey[key] = i;
     }
 
-    var unique = [];
+    var added = 0;
     var duplicates = 0;
+    var toUpload = [];
+
     for (var j = 0; j < newOrders.length; j++) {
       var item = newOrders[j];
       var k = String(item.numeroOs || item.protocolo || item.id);
-      if (seen[k]) {
+      if (indexByKey[k] != null) {
         duplicates++;
+        // Se a OS existente ainda estava pendente, atualiza campos novos do PDF (ex: 2º endereço de retirada) sem perder tentativas/fotos!
+        var existing = base[indexByKey[k]];
+        if (existing) {
+          if (item.enderecoRetirada && !existing.enderecoRetirada) {
+            existing.enderecoRetirada = item.enderecoRetirada;
+          }
+          if (item.descricaoCompleta && !existing.descricaoCompleta) {
+            existing.descricaoCompleta = item.descricaoCompleta;
+          }
+          if (item.referencia && !existing.referencia) {
+            existing.referencia = item.referencia;
+          }
+          toUpload.push(existing);
+        }
       } else {
-        seen[k] = true;
-        unique.push(item);
+        indexByKey[k] = base.length;
+        base.push(item);
+        toUpload.push(item);
+        added++;
       }
     }
 
-    state.orders = base.concat(unique);
+    state.orders = base;
     state.enviadasHoje = state.orders.length;
     state.adminFilterBairro = "todos";
     state.adminFilterConclusao = "todas";
-    notify(null, true);
-    return { addedCount: unique.length, duplicatesCount: duplicates };
+    saveState();
+    renderListeners();
+
+    var syncPromise =
+      window.GigaBoySupabase && window.GigaBoySupabase.isConnected()
+        ? window.GigaBoySupabase.upsertOrdersBatch(replaceExisting ? state.orders : toUpload.length ? toUpload : state.orders)
+        : Promise.resolve({ ok: false, error: "Não conectado na nuvem" });
+
+    return {
+      addedCount: added,
+      duplicatesCount: duplicates,
+      syncPromise: syncPromise,
+    };
   }
 
-  // Cadastro rápido: só nome, endereço e bairro — sem frescura!
   function addManualOrder(input) {
     var cliente = String(input.cliente || "").trim();
     var rua = String(input.rua || "").trim();
@@ -225,6 +286,9 @@ window.GigaBoyState = (function () {
       cpf: "",
       telefone: String(input.telefone || "").replace(/\D/g, ""),
       rua: rua,
+      referencia: "",
+      enderecoRetirada: String(input.enderecoRetirada || "").trim(),
+      descricaoCompleta: String(input.observacao || "").trim(),
       bairro: bairro,
       cidade: "Coxim-MS",
       plano: "-",
@@ -267,6 +331,14 @@ window.GigaBoyState = (function () {
     return "Motoboy";
   }
 
+  function updatePickupAddress(id, enderecoRetirada) {
+    var os = findOrder(id);
+    if (!os) return null;
+    os.enderecoRetirada = String(enderecoRetirada || "").trim();
+    notify(os, false);
+    return os;
+  }
+
   function markOnTheWay(id) {
     var os = findOrder(id);
     if (!os || os.status === "concluida") return null;
@@ -274,7 +346,7 @@ window.GigaBoyState = (function () {
     if (os.status === "pendente" || !os.saidaEm) {
       os.status = "a_caminho";
       os.saidaEm = new Date().toISOString();
-      notify();
+      notify(os, false);
     }
     return os;
   }
@@ -286,7 +358,7 @@ window.GigaBoyState = (function () {
     if (!os.saidaEm) os.saidaEm = new Date().toISOString();
     os.status = "no_local";
     os.chegadaEm = new Date().toISOString();
-    notify();
+    notify(os, false);
     return os;
   }
 
@@ -300,7 +372,7 @@ window.GigaBoyState = (function () {
     os.atendidoPor = currentActorName();
     os.tentativas.push({ dataHora: nowStr, motoboy: os.atendidoPor, relato: text });
     updateHouseMemory(os, "Tentativa: " + text);
-    notify();
+    notify(os, false);
     return os;
   }
 
@@ -309,7 +381,7 @@ window.GigaBoyState = (function () {
     if (!os) return null;
     os.gpsCasa = { lat: Number(lat), lng: Number(lng), salvoEm: new Date().toISOString() };
     updateHouseMemory(os, null);
-    notify();
+    notify(os, false);
     return os;
   }
 
@@ -320,7 +392,7 @@ window.GigaBoyState = (function () {
     if (field === "fotoCasa" && dataUrl) {
       updateHouseMemory(os, null);
     }
-    notify();
+    notify(os, false);
     return os;
   }
 
@@ -332,7 +404,7 @@ window.GigaBoyState = (function () {
     }
     os.fotosEquipamento.push(dataUrl);
     os.fotoEquipamento = os.fotosEquipamento[0] || null;
-    notify();
+    notify(os, false);
     return os;
   }
 
@@ -344,7 +416,7 @@ window.GigaBoyState = (function () {
     }
     os.fotosEquipamento.splice(index, 1);
     os.fotoEquipamento = os.fotosEquipamento[0] || null;
-    notify();
+    notify(os, false);
     return os;
   }
 
@@ -397,7 +469,6 @@ window.GigaBoyState = (function () {
     return Math.max(1, Math.floor(diff / 60000));
   }
 
-  // Soma os números pro dashboard (confesso que usei um for clássico porque funciona sempre!)
   function getMetrics() {
     var orders = state.orders;
     var today = window.GigaBoyData.todayIso();
@@ -464,6 +535,7 @@ window.GigaBoyState = (function () {
     simulateSendToRodrigo: simulateSendToRodrigo,
     importOrders: importOrders,
     addManualOrder: addManualOrder,
+    updatePickupAddress: updatePickupAddress,
     markOnTheWay: markOnTheWay,
     markArrived: markArrived,
     addAttempt: addAttempt,

@@ -1,6 +1,7 @@
-// CONTROLLER: O maestro do MVC! Liga o Model (dados/login) com as Views (telas)
+// CONTROLLER: O maestro do MVC! Liga o Model (dados/login/nuvem) com as Views (telas)
 document.addEventListener("DOMContentLoaded", function () {
   var btnReset = document.getElementById("btn-reset-demo");
+  var btnSyncCloud = document.getElementById("btn-sync-cloud");
   var btnManageUsers = document.getElementById("btn-manage-users");
   var btnLogout = document.getElementById("btn-logout");
   var userBadge = document.getElementById("header-user-badge");
@@ -8,10 +9,35 @@ document.addEventListener("DOMContentLoaded", function () {
   var btnViewMotoboy = document.getElementById("btn-view-motoboy");
   var btnViewAdmin = document.getElementById("btn-view-admin");
   var loginForm = document.getElementById("login-form");
+  var btnLoginSubmit = document.getElementById("btn-login-submit");
   var modalBackdrop = document.getElementById("app-modal-backdrop");
   var animOverlay = document.getElementById("anim-overlay");
 
-  // Decide qual tela mostrar dependendo de quem logou (Master vê tudo!)
+  function updateSyncBadge(syncState) {
+    if (!btnSyncCloud || !syncState) return;
+    btnSyncCloud.classList.remove("sync-pill-ok", "sync-pill-err");
+    if (syncState.status === "online") {
+      btnSyncCloud.textContent = "Nuvem OK ↻";
+      btnSyncCloud.classList.add("sync-pill-ok");
+      btnSyncCloud.title = syncState.message || "Sincronizado com a nuvem";
+    } else if (syncState.status === "syncing") {
+      btnSyncCloud.textContent = "Sincronizando...";
+      btnSyncCloud.title = syncState.message || "Sincronizando...";
+    } else if (syncState.status === "error") {
+      btnSyncCloud.textContent = "Erro Nuvem ↻";
+      btnSyncCloud.classList.add("sync-pill-err");
+      btnSyncCloud.title = syncState.message || "Clique para tentar sincronizar novamente";
+    } else {
+      btnSyncCloud.textContent = "Modo Local";
+      btnSyncCloud.title = "Rodando sem nuvem (arquivo local)";
+    }
+  }
+
+  if (window.GigaBoySupabase && window.GigaBoySupabase.onStatusChange) {
+    window.GigaBoySupabase.onStatusChange(updateSyncBadge);
+    updateSyncBadge(window.GigaBoySupabase.getSyncState());
+  }
+
   function renderAll(state) {
     var session = window.GigaBoyAuth.getSession();
     var loginSec = document.getElementById("view-login");
@@ -24,6 +50,7 @@ document.addEventListener("DOMContentLoaded", function () {
       motoboySec.classList.remove("active");
       masterSwitcher.classList.add("hidden");
       userBadge.classList.add("hidden");
+      if (btnSyncCloud) btnSyncCloud.classList.add("hidden");
       btnManageUsers.classList.add("hidden");
       btnReset.classList.add("hidden");
       btnLogout.classList.add("hidden");
@@ -47,6 +74,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var roleLabel = isMaster ? " (Master)" : isAdminOnly ? " (Admin)" : " (Motoboy)";
     userBadge.textContent = session.nome + roleLabel;
     userBadge.classList.remove("hidden");
+    if (btnSyncCloud) btnSyncCloud.classList.remove("hidden");
     btnManageUsers.classList.toggle("hidden", !(isAdminOnly || isMaster));
     btnReset.classList.add("hidden");
     btnLogout.classList.remove("hidden");
@@ -66,23 +94,60 @@ document.addEventListener("DOMContentLoaded", function () {
     window.GigaBoyState.setView("admin");
   });
 
-  // Tentativa de login (tenta nuvem Supabase primeiro e cai pro local se precisar)
+  if (btnSyncCloud) {
+    btnSyncCloud.addEventListener("click", function () {
+      var stInfo = window.GigaBoySupabase && window.GigaBoySupabase.getSyncState();
+      if (stInfo && stInfo.status === "error" && stInfo.message) {
+        window.GigaBoyUI.showToast("Detalhe: " + stInfo.message);
+      }
+      if (window.GigaBoyState.syncFromCloud) {
+        window.GigaBoyState.syncFromCloud().then(function (r) {
+          if (r && r.ok) {
+            window.GigaBoyUI.showToast("Sincronizado! (" + r.count + " OS na nuvem)");
+          } else if (r && r.error) {
+            window.GigaBoyUI.showToast("Falha ao sincronizar: " + r.error);
+          }
+        });
+      }
+    });
+  }
+
   loginForm.addEventListener("submit", function (e) {
     e.preventDefault();
     var u = document.getElementById("login-usuario").value;
     var p = document.getElementById("login-senha").value;
-    window.GigaBoyAuth.loginAsync(u, p).then(function (res) {
-      if (!res.ok) {
-        window.GigaBoyUI.showToast(res.error);
-        return;
-      }
-      document.getElementById("login-senha").value = "";
-      window.GigaBoyState.setView(res.session.perfil === "admin" ? "admin" : "motoboy");
-      if (res.cloud && window.GigaBoyState.syncFromCloud) {
-        window.GigaBoyState.syncFromCloud();
-      }
-      renderAll(window.GigaBoyState.getState());
-    });
+    if (btnLoginSubmit) {
+      btnLoginSubmit.disabled = true;
+      btnLoginSubmit.textContent = "Entrando...";
+    }
+    window.GigaBoyAuth.loginAsync(u, p)
+      .then(function (res) {
+        if (btnLoginSubmit) {
+          btnLoginSubmit.disabled = false;
+          btnLoginSubmit.textContent = "Entrar";
+        }
+        if (!res.ok) {
+          window.GigaBoyUI.showToast(res.error);
+          return;
+        }
+        document.getElementById("login-senha").value = "";
+        window.GigaBoyState.setView(res.session.perfil === "admin" ? "admin" : "motoboy");
+        renderAll(window.GigaBoyState.getState());
+        if (res.missingProfileRow) {
+          window.GigaBoyUI.showToast(
+            "Aviso: falta vincular este usuário na tabela profiles do Supabase!"
+          );
+        }
+        if (res.cloud && window.GigaBoyState.syncFromCloud) {
+          window.GigaBoyState.syncFromCloud();
+        }
+      })
+      .catch(function () {
+        if (btnLoginSubmit) {
+          btnLoginSubmit.disabled = false;
+          btnLoginSubmit.textContent = "Entrar";
+        }
+      });
   });
 
   btnLogout.addEventListener("click", function () {
@@ -100,7 +165,7 @@ document.addEventListener("DOMContentLoaded", function () {
   btnReset.addEventListener("click", function () {
     window.GigaBoyState.resetDemo();
     window.GigaBoyUI.closeModal();
-    window.GigaBoyUI.showToast("Dados de demonstração restaurados (8 OS).");
+    window.GigaBoyUI.showToast("Lista local limpa.");
   });
 
   modalBackdrop.addEventListener("click", function (e) {
@@ -113,27 +178,43 @@ document.addEventListener("DOMContentLoaded", function () {
     window.GigaBoyUI.hideShortAnimation();
   });
 
-  // Se o Model mudar qualquer OS, o Controller manda redesenhar tudo!
+  function isUserTypingOrModalOpen() {
+    if (modalBackdrop && !modalBackdrop.classList.contains("hidden")) return true;
+    var act = document.activeElement;
+    if (act && (act.tagName === "INPUT" || act.tagName === "TEXTAREA" || act.tagName === "SELECT")) {
+      return true;
+    }
+    return false;
+  }
+
   window.GigaBoyState.subscribe(renderAll);
   if (window.GigaBoyAuth.getSession() && window.GigaBoyState.syncFromCloud) {
     window.GigaBoyState.syncFromCloud();
   }
   renderAll(window.GigaBoyState.getState());
 
-  // Registra o Service Worker do PWA (só funciona em http/https, ignora no file://)
+  // Sempre que o motoboy desbloquear o celular ou voltar pro app, puxa as OS novas da nuvem na hora!
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && window.GigaBoyAuth.getSession() && !isUserTypingOrModalOpen()) {
+      window.GigaBoyState.syncFromCloud();
+    }
+  });
+
+  window.addEventListener("focus", function () {
+    if (window.GigaBoyAuth.getSession() && !isUserTypingOrModalOpen()) {
+      window.GigaBoyState.syncFromCloud();
+    }
+  });
+
+  // Atualiza automaticamente com a nuvem a cada 15s (sem atrapalhar quando um modal ou campo estiver aberto!)
+  setInterval(function () {
+    if (!window.GigaBoyAuth.getSession()) return;
+    if (!isUserTypingOrModalOpen() && window.GigaBoyState.syncFromCloud) {
+      window.GigaBoyState.syncFromCloud();
+    }
+  }, 15000);
+
   if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
     navigator.serviceWorker.register("sw.js").catch(function () {});
   }
-
-  // Relógio preguiçoso: a cada 30s atualiza "a caminho há X min" se tiver alguém na rua
-  setInterval(function () {
-    if (!window.GigaBoyAuth.getSession()) return;
-    var st = window.GigaBoyState.getState();
-    var hasOnTheWay = st.orders.some(function (os) {
-      return os.status === "a_caminho";
-    });
-    if (hasOnTheWay) {
-      renderAll(st);
-    }
-  }, 30000);
 });

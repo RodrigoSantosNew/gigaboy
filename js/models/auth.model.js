@@ -1,15 +1,17 @@
-// MODEL: Autenticação e controle de usuários (aqui é onde eu garanto que ninguém me derrube do sistema!)
+// MODEL: Autenticação e controle de usuários (conectado de verdade na nuvem quando online!)
 window.GigaBoyAuth = (function () {
   var USERS_KEY = "gigaboy-users-v1";
   var SESSION_KEY = "gigaboy-session-v1";
 
-  // Usuários padrão (Master é o dono da bola, não pode ser bloqueado haha)
   var DEFAULT_USERS = [
     { usuario: "rodrigo", senha: "1234", nome: "Rodrigo", perfil: "master", ativo: true, protegido: true },
     { usuario: "admin", senha: "1234", nome: "Administrativo", perfil: "admin", ativo: true },
   ];
 
-  // Carrega a galera do localStorage (e se tentarem apagar o Rodrigo, ele renasce das cinzas!)
+  function isFileMode() {
+    return Boolean(window.location && window.location.protocol === "file:");
+  }
+
   function loadUsers() {
     try {
       var raw = localStorage.getItem(USERS_KEY);
@@ -38,18 +40,26 @@ window.GigaBoyAuth = (function () {
   function saveUsers(users) {
     try {
       localStorage.setItem(USERS_KEY, JSON.stringify(users));
-    } catch (e) {
-      // Se o navegador reclamar de espaço, vida que segue
-    }
+    } catch (e) {}
   }
 
-  // Vê quem está logado agora (e checa se não foi desativado no meio do caminho)
+  // No site publicado (https), exige token real do Supabase pra ninguém ficar preso em modo local sem saber!
   function getSession() {
     try {
       var raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
       var s = JSON.parse(raw);
       if (!s || !s.usuario) return null;
+
+      if (!isFileMode() && window.GigaBoySupabase && !window.GigaBoySupabase.isConnected()) {
+        localStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+
+      if (s.cloud) {
+        return { usuario: s.usuario, nome: s.nome, perfil: s.perfil, cloud: true };
+      }
+
       var users = loadUsers();
       for (var i = 0; i < users.length; i++) {
         if (users[i].usuario === s.usuario && users[i].ativo) {
@@ -62,7 +72,7 @@ window.GigaBoyAuth = (function () {
     }
   }
 
-  // Hora da verdade: confere usuário e senha
+  // Login local (usado somente se abrir o arquivo index.html offline via file://)
   function login(usuario, senha) {
     var u = String(usuario || "").trim().toLowerCase();
     var p = String(senha || "").trim();
@@ -72,21 +82,22 @@ window.GigaBoyAuth = (function () {
         if (!users[i].ativo) {
           return { ok: false, error: "Usuário desativado pelo Administrativo." };
         }
-        var session = { usuario: users[i].usuario, nome: users[i].nome, perfil: users[i].perfil };
+        var session = { usuario: users[i].usuario, nome: users[i].nome, perfil: users[i].perfil, cloud: false };
         try {
           localStorage.setItem(SESSION_KEY, JSON.stringify(session));
         } catch (e) {}
-        return { ok: true, session: session };
+        return { ok: true, session: session, cloud: false };
       }
     }
     return { ok: false, error: "Usuário ou senha inválidos." };
   }
 
+  // Login oficial: no site online autentica direto no Supabase (sem cair escondido no login local!)
   function loginAsync(usuario, senha) {
-    if (window.GigaBoySupabase && window.GigaBoySupabase.signIn) {
+    if (!isFileMode() && window.GigaBoySupabase && window.GigaBoySupabase.signIn) {
       return window.GigaBoySupabase.signIn(usuario, senha).then(function (cloudRes) {
         if (cloudRes.ok && cloudRes.profile) {
-          if (!cloudRes.profile.ativo) {
+          if (cloudRes.profile.ativo === false) {
             window.GigaBoySupabase.signOut();
             return { ok: false, error: "Usuário desativado pelo Administrativo." };
           }
@@ -94,13 +105,22 @@ window.GigaBoyAuth = (function () {
             usuario: cloudRes.profile.usuario,
             nome: cloudRes.profile.nome,
             perfil: cloudRes.profile.perfil,
+            cloud: true,
           };
           try {
             localStorage.setItem(SESSION_KEY, JSON.stringify(session));
           } catch (e) {}
-          return { ok: true, session: session, cloud: true };
+          return {
+            ok: true,
+            session: session,
+            cloud: true,
+            missingProfileRow: Boolean(cloudRes.missingProfileRow),
+          };
         }
-        return login(usuario, senha);
+        return {
+          ok: false,
+          error: cloudRes.error || "Não foi possível autenticar na nuvem.",
+        };
       });
     }
     return Promise.resolve(login(usuario, senha));
@@ -119,7 +139,6 @@ window.GigaBoyAuth = (function () {
     return loadUsers();
   }
 
-  // Cadastra funcionário novo sem precisar chamar programador
   function addUser(data) {
     var usuario = String(data.usuario || "").trim().toLowerCase();
     var nome = String(data.nome || "").trim();
@@ -139,7 +158,6 @@ window.GigaBoyAuth = (function () {
     return { ok: true };
   }
 
-  // Desativa/reativa funcionário (menos o Master, esse é blindado!)
   function toggleUserActive(usuario) {
     var users = loadUsers();
     for (var i = 0; i < users.length; i++) {
@@ -158,7 +176,6 @@ window.GigaBoyAuth = (function () {
     return { ok: false, error: "Usuário não encontrado." };
   }
 
-  // Troca a senha (e barra se alguém tentar mexer na senha do Master!)
   function changePassword(usuario, novaSenha) {
     var p = String(novaSenha || "").trim();
     if (!p) return { ok: false, error: "Digite a nova senha." };

@@ -1,5 +1,5 @@
-// SERVICE WORKER: Deixa o GigaBoy instalável no celular como app (PWA) e abre rapidinho!
-var CACHE_NAME = "gigaboy-pwa-v1";
+// SERVICE WORKER: Deixa o GigaBoy instalável no celular como app (PWA) e sempre puxa a versão mais nova quando online!
+var CACHE_NAME = "gigaboy-pwa-v3";
 var SHELL_FILES = [
   "./",
   "./index.html",
@@ -7,9 +7,9 @@ var SHELL_FILES = [
   "./manifest.json",
   "./assets/gigaboy-mascote.png",
   "./js/models/data.model.js",
+  "./js/services/supabase.service.js",
   "./js/models/auth.model.js",
   "./js/models/order.model.js",
-  "./js/services/supabase.service.js",
   "./js/services/pdf.service.js",
   "./js/services/csv.service.js",
   "./js/views/ui.view.js",
@@ -19,10 +19,28 @@ var SHELL_FILES = [
 ];
 
 self.addEventListener("install", function (e) {
+  self.skipWaiting();
   e.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
       return cache.addAll(SHELL_FILES);
     })
+  );
+});
+
+self.addEventListener("activate", function (e) {
+  e.waitUntil(
+    caches
+      .keys()
+      .then(function (keys) {
+        return Promise.all(
+          keys.map(function (k) {
+            if (k !== CACHE_NAME) return caches.delete(k);
+          })
+        );
+      })
+      .then(function () {
+        return self.clients.claim();
+      })
   );
 });
 
@@ -31,8 +49,18 @@ self.addEventListener("fetch", function (e) {
     return;
   }
   e.respondWith(
-    fetch(e.request).catch(function () {
-      return caches.match(e.request);
-    })
+    fetch(e.request, { cache: "no-cache" })
+      .then(function (netRes) {
+        if (netRes && netRes.ok) {
+          var clone = netRes.clone();
+          caches.open(CACHE_NAME).then(function (c) {
+            c.put(e.request, clone);
+          });
+        }
+        return netRes;
+      })
+      .catch(function () {
+        return caches.match(e.request);
+      })
   );
 });

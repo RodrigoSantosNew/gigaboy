@@ -109,6 +109,7 @@ window.GigaBoyUI = (function () {
         '<div class="form-field"><label>Nome do cliente *</label><input id="man-cliente" type="text" placeholder="Ex.: João da Silva" required /></div>' +
         '<div class="form-field"><label>Endereço (Rua, Nº) *</label><input id="man-rua" type="text" placeholder="Ex.: Rua Filinto Müller, 320" required /></div>' +
         '<div class="form-field"><label>Bairro *</label><input id="man-bairro" type="text" placeholder="Ex.: Centro" required /></div>' +
+        '<div class="form-field"><label>2º Endereço / Local de retirada (opcional)</label><input id="man-retirada" type="text" placeholder="Se mudou-se / retirar em outro endereço" /></div>' +
         '<div class="form-field"><label>Telefone (opcional)</label><input id="man-fone" type="tel" placeholder="Ex.: 67999001122" /></div>' +
         '<div class="form-field"><label>Observação / Motivo (opcional)</label><input id="man-obs" type="text" placeholder="Ex.: Retirar roteador" /></div>' +
         '<button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Salvar OS</button>' +
@@ -121,6 +122,7 @@ window.GigaBoyUI = (function () {
         cliente: document.getElementById("man-cliente").value,
         rua: document.getElementById("man-rua").value,
         bairro: document.getElementById("man-bairro").value,
+        enderecoRetirada: document.getElementById("man-retirada").value,
         telefone: document.getElementById("man-fone").value,
         observacao: document.getElementById("man-obs").value,
       });

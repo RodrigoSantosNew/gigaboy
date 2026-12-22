@@ -12,6 +12,9 @@ window.GigaBoyMotoboy = (function () {
     var slice = openOrders.slice(0, 4);
     if (slice.length === 0) return "#";
     function fullAddr(os) {
+      if (os.enderecoRetirada) {
+        return os.enderecoRetirada + ", " + (os.cidade || "Coxim-MS");
+      }
       return os.rua + ", " + os.bairro + ", " + os.cidade;
     }
     var dest = encodeURIComponent(fullAddr(slice[slice.length - 1]));
@@ -64,7 +67,7 @@ window.GigaBoyMotoboy = (function () {
         canvas.height = h;
         var ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, w, h);
-        callback(canvas.toDataURL("image/jpeg", 0.72));
+        callback(canvas.toDataURL("image/jpeg", 0.68));
       };
       img.src = ev.target.result;
     };
@@ -168,13 +171,25 @@ window.GigaBoyMotoboy = (function () {
 
     selectedConclusion = os.conclusao || null;
 
-    var fullAddress = os.rua + ", " + os.bairro + ", " + os.cidade;
-    var encodedAddr = encodeURIComponent(fullAddress);
+    var cadAddress = os.rua + ", " + os.bairro + ", " + os.cidade;
+    var hasPickupAddr = Boolean(os.enderecoRetirada && os.enderecoRetirada.trim());
+    var targetNavAddress = hasPickupAddr
+      ? os.enderecoRetirada.trim() + ", " + (os.cidade || "Coxim-MS")
+      : cadAddress;
+    var encodedAddr = encodeURIComponent(targetNavAddress);
     var mapsUrl =
       "https://www.google.com/maps/dir/?api=1&destination=" +
       encodedAddr +
       "&travelmode=two-wheeler";
     var wazeUrl = "https://waze.com/ul?q=" + encodedAddr + "&navigate=yes";
+
+    var encodedCadAddr = encodeURIComponent(cadAddress);
+    var cadMapsUrl =
+      "https://www.google.com/maps/dir/?api=1&destination=" +
+      encodedCadAddr +
+      "&travelmode=two-wheeler";
+    var cadWazeUrl = "https://waze.com/ul?q=" + encodedCadAddr + "&navigate=yes";
+
     var telUrl = "tel:" + os.telefone;
     var waUrl = "https://wa.me/55" + os.telefone.replace(/\D/g, "");
 
@@ -278,9 +293,34 @@ window.GigaBoyMotoboy = (function () {
         '<button class="modal-close" type="button" onclick="window.GigaBoyUI.closeModal()">×</button>' +
       "</div>" +
       houseMemHtml +
+      (hasPickupAddr
+        ? '<div class="form-box" style="background:#fff1f2;border:2px solid #f97316;margin-bottom:12px;">' +
+            '<div style="color:#c2410c;font-weight:800;font-size:0.92rem;">RETIRAR EM OUTRO ENDEREÇO (2º Endereço):</div>' +
+            '<div style="font-weight:800;font-size:1.05rem;margin-top:4px;color:#0f2342;">' +
+            ui.escapeHtml(os.enderecoRetirada) +
+            " — " +
+            ui.escapeHtml(os.cidade || "Coxim-MS") +
+            "</div>" +
+            '<div style="font-size:0.78rem;color:#64748b;margin-top:4px;">Os botões principais de Google Maps e Waze abaixo já abrem direto neste endereço de retirada.</div>' +
+          "</div>"
+        : "") +
       buildHistoryHtml(os, ui) +
       '<div style="font-size:0.9rem;line-height:1.55;margin-bottom:12px;">' +
-        "<div><strong>Endereço:</strong> " + ui.escapeHtml(fullAddress) + "</div>" +
+        "<div><strong>" + (hasPickupAddr ? "1º Endereço (Cadastro):" : "Endereço:") + "</strong> " + ui.escapeHtml(cadAddress) +
+        (hasPickupAddr
+          ? ' <span style="font-size:0.8rem;">(<a href="' + cadMapsUrl + '" target="_blank" rel="noopener">Maps 1º end.</a> • <a href="' + cadWazeUrl + '" target="_blank" rel="noopener">Waze 1º end.</a>)</span>'
+          : "") +
+        "</div>" +
+        (os.referencia ? "<div><strong>Referência:</strong> " + ui.escapeHtml(os.referencia) + "</div>" : "") +
+        '<div style="margin:6px 0;">' +
+          '<details><summary style="cursor:pointer;font-size:0.82rem;color:#1d7afc;font-weight:700;">' +
+            (hasPickupAddr ? "Editar 2º endereço de retirada" : "+ Informar 2º endereço de retirada") +
+          "</summary>" +
+          '<div style="display:flex;gap:6px;margin-top:6px;">' +
+            '<input id="pickup-addr-input" type="text" placeholder="Ex.: Av. Márcio Lima Nantes, 12 Kitnet 04" style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;" value="' + ui.escapeHtml(os.enderecoRetirada || "") + '" />' +
+            '<button type="button" id="btn-save-pickup-addr" class="btn btn-secondary" style="padding:8px 12px;font-size:0.82rem;">Salvar</button>' +
+          "</div></details>" +
+        "</div>" +
         "<div><strong>Fone:</strong> " + ui.escapeHtml(os.telefone) + "</div>" +
         "<div><strong>Plano:</strong> " + ui.escapeHtml(os.plano) + "</div>" +
         "<div><strong>Conexão:</strong> " +
@@ -295,6 +335,14 @@ window.GigaBoyMotoboy = (function () {
           .join(" + ") +
         "</div>" +
       "</div>" +
+      (os.descricaoCompleta
+        ? '<div class="form-box" style="margin-bottom:12px;margin-top:0;background:#f8fafc;">' +
+            "<strong>Descrição da OS (MK):</strong>" +
+            '<div style="font-size:0.85rem;margin-top:4px;white-space:pre-line;color:#1e293b;">' +
+            ui.escapeHtml(os.descricaoCompleta) +
+            "</div>" +
+          "</div>"
+        : "") +
       '<div class="form-box" style="margin-bottom:12px;margin-top:0;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">' +
           "<strong>Resumo financeiro (" + os.diasAtraso + " dias de atraso)</strong>" +
@@ -383,7 +431,7 @@ window.GigaBoyMotoboy = (function () {
       eqPhotoInput.addEventListener("change", function (e) {
         var file = e.target.files && e.target.files[0];
         if (!file) return;
-        compressImageFile(file, 640, function (dataUrl) {
+        compressImageFile(file, 600, function (dataUrl) {
           st.addEquipmentPhoto(os.id, dataUrl);
           ui.showToast("Foto do equipamento adicionada!");
           openOrderDetail(os.id);
@@ -396,6 +444,16 @@ window.GigaBoyMotoboy = (function () {
       remEqBtns[rp].addEventListener("click", function () {
         var idx = parseInt(this.getAttribute("data-rem-eq-photo"), 10);
         st.removeEquipmentPhoto(os.id, idx);
+        openOrderDetail(os.id);
+      });
+    }
+
+    var btnSavePickup = document.getElementById("btn-save-pickup-addr");
+    if (btnSavePickup) {
+      btnSavePickup.addEventListener("click", function () {
+        var val = document.getElementById("pickup-addr-input").value;
+        st.updatePickupAddress(os.id, val);
+        ui.showToast(val.trim() ? "2º endereço de retirada salvo!" : "2º endereço removido.");
         openOrderDetail(os.id);
       });
     }
@@ -452,7 +510,7 @@ window.GigaBoyMotoboy = (function () {
     document.getElementById("foto-casa-input").addEventListener("change", function (e) {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
-      compressImageFile(file, 640, function (dataUrl) {
+      compressImageFile(file, 600, function (dataUrl) {
         st.saveOrderPhoto(os.id, "fotoCasa", dataUrl);
         ui.showToast("Foto da casa salva!");
         openOrderDetail(os.id);
@@ -493,11 +551,23 @@ window.GigaBoyMotoboy = (function () {
   }
 
   function renderOrderCard(os, ui) {
+    var hasPickup = Boolean(os.enderecoRetirada && os.enderecoRetirada.trim());
+    if (hasPickup) {
+      return (
+        '<div class="os-row-min" data-os-id="' + os.id + '" style="border-left:4px solid #ff6b00;">' +
+          '<div style="min-width:0;">' +
+            '<div class="os-row-min-addr" style="color:#c2410c;">Retirar em: ' + ui.escapeHtml(os.enderecoRetirada) + "</div>" +
+            '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + " • Cad.: " + ui.escapeHtml(os.rua) + "</div>" +
+          "</div>" +
+          ui.statusBadgeHtml(os) +
+        "</div>"
+      );
+    }
     return (
       '<div class="os-row-min" data-os-id="' + os.id + '">' +
         '<div style="min-width:0;">' +
           '<div class="os-row-min-addr">' + ui.escapeHtml(os.rua) + "</div>" +
-          '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + "</div>" +
+          '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + (os.referencia ? " • " + ui.escapeHtml(os.referencia) : "") + "</div>" +
         "</div>" +
         ui.statusBadgeHtml(os) +
       "</div>"
@@ -594,6 +664,8 @@ window.GigaBoyMotoboy = (function () {
       return (
         os.cliente.toLowerCase().indexOf(q) !== -1 ||
         os.rua.toLowerCase().indexOf(q) !== -1 ||
+        String(os.enderecoRetirada || "").toLowerCase().indexOf(q) !== -1 ||
+        String(os.referencia || "").toLowerCase().indexOf(q) !== -1 ||
         os.protocolo.toLowerCase().indexOf(q) !== -1 ||
         String(os.numeroOs || "").toLowerCase().indexOf(q) !== -1 ||
         os.bairro.toLowerCase().indexOf(q) !== -1
