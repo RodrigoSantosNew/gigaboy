@@ -276,6 +276,8 @@ window.GigaBoyMotoboy = (function () {
       })
       .join("");
 
+    var descTextToShow = (os.descricaoCompleta || "").trim();
+
     ui.openModal(
       '<div class="modal-header">' +
         '<div><span class="badge badge-pendente">OS Nº ' +
@@ -289,39 +291,48 @@ window.GigaBoyMotoboy = (function () {
         "</h3>" +
         '<div style="font-size:0.8rem;color:#5b6b84;">CPF: ' +
         ui.escapeHtml(os.cpf || "-") +
+        " • Fone: " +
+        ui.escapeHtml(os.telefone || "-") +
         "</div></div>" +
         '<button class="modal-close" type="button" onclick="window.GigaBoyUI.closeModal()">×</button>' +
       "</div>" +
       houseMemHtml +
-      (hasPickupAddr
-        ? '<div class="form-box" style="background:#fff1f2;border:2px solid #f97316;margin-bottom:12px;">' +
-            '<div style="color:#c2410c;font-weight:800;font-size:0.92rem;">RETIRAR EM OUTRO ENDEREÇO (2º Endereço):</div>' +
-            '<div style="font-weight:800;font-size:1.05rem;margin-top:4px;color:#0f2342;">' +
-            ui.escapeHtml(os.enderecoRetirada) +
-            " — " +
-            ui.escapeHtml(os.cidade || "Coxim-MS") +
-            "</div>" +
-            '<div style="font-size:0.78rem;color:#64748b;margin-top:4px;">Os botões principais de Google Maps e Waze abaixo já abrem direto neste endereço de retirada.</div>' +
-          "</div>"
-        : "") +
-      buildHistoryHtml(os, ui) +
-      '<div style="font-size:0.9rem;line-height:1.55;margin-bottom:12px;">' +
-        "<div><strong>" + (hasPickupAddr ? "1º Endereço (Cadastro):" : "Endereço:") + "</strong> " + ui.escapeHtml(cadAddress) +
+      '<div class="form-box" style="background:#fffbeb;border:2px solid #f59e0b;margin-top:0;margin-bottom:12px;">' +
+        '<div style="font-weight:800;font-size:0.92rem;color:#92400e;margin-bottom:4px;">Descrição da Ordem de Serviço:</div>' +
+        '<div style="font-size:0.93rem;font-weight:600;line-height:1.45;white-space:pre-line;color:#0f2342;">' +
+        (descTextToShow
+          ? ui.escapeHtml(descTextToShow)
+          : '<span style="color:#64748b;font-weight:400;">Sem descrição adicional nesta OS.</span>') +
+        "</div>" +
+        (hasPickupAddr
+          ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #fbbf24;color:#c2410c;font-weight:800;font-size:0.9rem;">' +
+              "2º Endereço detectado na descrição: " +
+              ui.escapeHtml(os.enderecoRetirada) +
+            "</div>"
+          : "") +
+      "</div>" +
+      '<div style="font-size:0.92rem;line-height:1.55;margin-bottom:10px;">' +
+        "<div><strong>" + (hasPickupAddr ? "Endereço do cadastro (1º end.):" : "Endereço:") + "</strong> " + ui.escapeHtml(cadAddress) +
         (hasPickupAddr
           ? ' <span style="font-size:0.8rem;">(<a href="' + cadMapsUrl + '" target="_blank" rel="noopener">Maps 1º end.</a> • <a href="' + cadWazeUrl + '" target="_blank" rel="noopener">Waze 1º end.</a>)</span>'
           : "") +
         "</div>" +
         (os.referencia ? "<div><strong>Referência:</strong> " + ui.escapeHtml(os.referencia) + "</div>" : "") +
-        '<div style="margin:6px 0;">' +
-          '<details><summary style="cursor:pointer;font-size:0.82rem;color:#1d7afc;font-weight:700;">' +
-            (hasPickupAddr ? "Editar 2º endereço de retirada" : "+ Informar 2º endereço de retirada") +
-          "</summary>" +
-          '<div style="display:flex;gap:6px;margin-top:6px;">' +
-            '<input id="pickup-addr-input" type="text" placeholder="Ex.: Av. Márcio Lima Nantes, 12 Kitnet 04" style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;" value="' + ui.escapeHtml(os.enderecoRetirada || "") + '" />' +
-            '<button type="button" id="btn-save-pickup-addr" class="btn btn-secondary" style="padding:8px 12px;font-size:0.82rem;">Salvar</button>' +
-          "</div></details>" +
-        "</div>" +
-        "<div><strong>Fone:</strong> " + ui.escapeHtml(os.telefone) + "</div>" +
+      "</div>" +
+      '<div class="action-grid" style="margin-top:0;margin-bottom:14px;">' +
+        '<button type="button" id="btn-sai-endereco" class="btn btn-secondary">Saí para o endereço</button>' +
+        '<button type="button" id="btn-cheguei" class="btn btn-outline">Cheguei</button>' +
+        '<a id="btn-nav-maps" class="btn btn-primary" href="' + mapsUrl + '" target="_blank" rel="noopener">' +
+          (hasPickupAddr ? "Maps (2º Endereço)" : "Navegar no Google Maps") +
+        "</a>" +
+        '<a id="btn-nav-waze" class="btn btn-outline" href="' + wazeUrl + '" target="_blank" rel="noopener">' +
+          (hasPickupAddr ? "Waze (2º Endereço)" : "Abrir no Waze") +
+        "</a>" +
+        '<a class="btn btn-outline" href="' + telUrl + '">Ligar</a>' +
+        '<a class="btn btn-outline" href="' + waUrl + '" target="_blank" rel="noopener">WhatsApp</a>' +
+      "</div>" +
+      buildHistoryHtml(os, ui) +
+      '<div style="font-size:0.88rem;line-height:1.55;margin-bottom:12px;">' +
         "<div><strong>Plano:</strong> " + ui.escapeHtml(os.plano) + "</div>" +
         "<div><strong>Conexão:</strong> " +
         ui.escapeHtml((cx.olt || "-") + " | CTO: " + (cx.cto || "-") + " | Porta: " + (cx.porta || "-")) +
@@ -335,14 +346,6 @@ window.GigaBoyMotoboy = (function () {
           .join(" + ") +
         "</div>" +
       "</div>" +
-      (os.descricaoCompleta
-        ? '<div class="form-box" style="margin-bottom:12px;margin-top:0;background:#f8fafc;">' +
-            "<strong>Descrição da OS (MK):</strong>" +
-            '<div style="font-size:0.85rem;margin-top:4px;white-space:pre-line;color:#1e293b;">' +
-            ui.escapeHtml(os.descricaoCompleta) +
-            "</div>" +
-          "</div>"
-        : "") +
       '<div class="form-box" style="margin-bottom:12px;margin-top:0;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">' +
           "<strong>Resumo financeiro (" + os.diasAtraso + " dias de atraso)</strong>" +
@@ -355,14 +358,6 @@ window.GigaBoyMotoboy = (function () {
           st.formatCurrency(fin.valorEquipamento || 0) +
         "</div>" +
         (faturasHtml ? '<div style="margin-top:6px;">' + faturasHtml + "</div>" : "") +
-      "</div>" +
-      '<div class="action-grid">' +
-        '<button type="button" id="btn-sai-endereco" class="btn btn-secondary">Saí para o endereço</button>' +
-        '<button type="button" id="btn-cheguei" class="btn btn-outline">Cheguei</button>' +
-        '<a id="btn-nav-maps" class="btn btn-primary" href="' + mapsUrl + '" target="_blank" rel="noopener">Navegar no Google Maps</a>' +
-        '<a id="btn-nav-waze" class="btn btn-outline" href="' + wazeUrl + '" target="_blank" rel="noopener">Abrir no Waze</a>' +
-        '<a class="btn btn-outline" href="' + telUrl + '">Ligar</a>' +
-        '<a class="btn btn-outline" href="' + waUrl + '" target="_blank" rel="noopener">WhatsApp</a>' +
       "</div>" +
       '<div class="gps-box">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -552,12 +547,18 @@ window.GigaBoyMotoboy = (function () {
 
   function renderOrderCard(os, ui) {
     var hasPickup = Boolean(os.enderecoRetirada && os.enderecoRetirada.trim());
+    var descShort = String(os.descricaoCompleta || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (descShort.length > 95) descShort = descShort.slice(0, 92) + "...";
+
     if (hasPickup) {
       return (
         '<div class="os-row-min" data-os-id="' + os.id + '" style="border-left:4px solid #ff6b00;">' +
           '<div style="min-width:0;">' +
             '<div class="os-row-min-addr" style="color:#c2410c;">Retirar em: ' + ui.escapeHtml(os.enderecoRetirada) + "</div>" +
             '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + " • Cad.: " + ui.escapeHtml(os.rua) + "</div>" +
+            (descShort ? '<div style="font-size:0.78rem;color:#92400e;margin-top:2px;">Desc.: ' + ui.escapeHtml(descShort) + "</div>" : "") +
           "</div>" +
           ui.statusBadgeHtml(os) +
         "</div>"
@@ -568,6 +569,7 @@ window.GigaBoyMotoboy = (function () {
         '<div style="min-width:0;">' +
           '<div class="os-row-min-addr">' + ui.escapeHtml(os.rua) + "</div>" +
           '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + (os.referencia ? " • " + ui.escapeHtml(os.referencia) : "") + "</div>" +
+          (descShort ? '<div style="font-size:0.78rem;color:#475569;margin-top:2px;">Desc.: ' + ui.escapeHtml(descShort) + "</div>" : "") +
         "</div>" +
         ui.statusBadgeHtml(os) +
       "</div>"

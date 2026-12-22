@@ -188,7 +188,7 @@ window.GigaBoyPDF = (function () {
 
     // Captura o bloco completo de DESCRIÇÕES até DEBITOS ou ( )MUDOU-SE ou linha 01:
     var descricaoCompleta = matchOne(
-      /DESCRI[ÇC][ÕO]ES?:\s*([\s\S]+?)(?=\n\s*DEBITOS:|\n\s*\(\s*\)\s*MUDOU-SE|\n\s*01:|$)/i
+      /DESCRI[ÇC][ÕOÃA]?E?S?:\s*([\s\S]+?)(?=\s*D[ÉE]BITOS:|\s*\(\s*\)\s*MUDOU-SE|\s*EQUIP\.\s*VIS[ÍI]VEL|\n\s*01:|$)/i
     )
       .replace(/\r?\n/g, "\n")
       .trim();
