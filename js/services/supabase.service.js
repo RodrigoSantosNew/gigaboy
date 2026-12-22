@@ -1,7 +1,7 @@
 // SERVICE: Conexão blindada com o Supabase (Auth com renovação automática de token + Banco + Memória da Casa)
 // Agora nada falha escondido: se der qualquer erro na nuvem, avisa na hora no topo da tela!
 window.GigaBoySupabase = (function () {
-  var SUPABASE_URL = "https://qjpcuwqquladsfdpsmbr.supabase.co";
+  var SUPABASE_URL = "https://gjpcuwgguladsfdpsmbr.supabase.co";
   var SUPABASE_KEY = "sb_publishable_T8PS92nRufzTe5igX1mRFA_BJZQ_sTt";
   var TOKEN_KEY = "gigaboy-sb-token-v1";
 
