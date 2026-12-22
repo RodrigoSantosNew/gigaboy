@@ -359,6 +359,32 @@ window.GigaBoySupabase = (function () {
       });
   }
 
+  // Remove 1 OS da nuvem (usado quando cliente pagou na loja e Admin/Master cancela a visita)
+  function deleteOrder(orderId) {
+    if (!isConnected() || !orderId) {
+      return Promise.resolve({ ok: false, error: "Não conectado na nuvem" });
+    }
+    setSyncState("syncing", "Removendo OS da nuvem...");
+    return fetchWithAuth("/rest/v1/orders?id=eq." + encodeURIComponent(orderId), {
+      method: "DELETE",
+    })
+      .then(function (r) {
+        if (!r || !r.ok) {
+          return (r && r.json ? r.json() : Promise.resolve({})).then(function (err) {
+            var msg = (err && (err.message || err.details)) || "Erro ao remover OS na nuvem";
+            setSyncState("error", msg);
+            return { ok: false, error: msg };
+          });
+        }
+        setSyncState("online", "OS removida da nuvem");
+        return { ok: true };
+      })
+      .catch(function () {
+        setSyncState("error", "Sem rede ao remover OS");
+        return { ok: false, error: "Sem internet para remover na nuvem" };
+      });
+  }
+
   // Sincroniza Memória da Casa (foto da frente, GPS e histórico entre aparelhos)
   function upsertHouseMemory(memKey, cpf, addrKey, rec) {
     if (!isConnected() || !memKey || !rec) return Promise.resolve(false);
@@ -411,6 +437,7 @@ window.GigaBoySupabase = (function () {
     fetchOrders: fetchOrders,
     upsertOrder: upsertOrder,
     upsertOrdersBatch: upsertOrdersBatch,
+    deleteOrder: deleteOrder,
     upsertHouseMemory: upsertHouseMemory,
     fetchHouseMemory: fetchHouseMemory,
     isConnected: isConnected,

@@ -331,6 +331,40 @@ window.GigaBoyState = (function () {
     return "Motoboy";
   }
 
+  function canCurrentUserRemove() {
+    if (window.GigaBoyAuth && window.GigaBoyAuth.getSession) {
+      var s = window.GigaBoyAuth.getSession();
+      return Boolean(s && (s.perfil === "admin" || s.perfil === "master"));
+    }
+    return false;
+  }
+
+  // Cancela / remove uma OS da rota (exclusivo para Admin e Master!)
+  function removeOrder(id) {
+    if (!canCurrentUserRemove()) {
+      return Promise.resolve({ ok: false, error: "Apenas Administrativo ou Master podem remover OS." });
+    }
+    var idx = -1;
+    for (var i = 0; i < state.orders.length; i++) {
+      if (state.orders[i].id === id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) {
+      return Promise.resolve({ ok: false, error: "OS não encontrada." });
+    }
+    state.orders.splice(idx, 1);
+    state.enviadasHoje = state.orders.length;
+    saveState();
+    renderListeners();
+
+    if (window.GigaBoySupabase && window.GigaBoySupabase.isConnected()) {
+      return window.GigaBoySupabase.deleteOrder(id);
+    }
+    return Promise.resolve({ ok: true, localOnly: true });
+  }
+
   function updatePickupAddress(id, enderecoRetirada) {
     var os = findOrder(id);
     if (!os) return null;
@@ -535,6 +569,8 @@ window.GigaBoyState = (function () {
     simulateSendToRodrigo: simulateSendToRodrigo,
     importOrders: importOrders,
     addManualOrder: addManualOrder,
+    removeOrder: removeOrder,
+    canCurrentUserRemove: canCurrentUserRemove,
     updatePickupAddress: updatePickupAddress,
     markOnTheWay: markOnTheWay,
     markArrived: markArrived,

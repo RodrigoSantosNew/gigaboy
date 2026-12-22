@@ -444,7 +444,10 @@ window.GigaBoyAdmin = (function () {
           "<td>" + ui.escapeHtml(os.equipamentoEsperado.marca + " " + os.equipamentoEsperado.modelo) + "<br><span style='font-size:0.76rem;color:#5b6b84;'>CTO " + ui.escapeHtml(cx.cto || "-") + " • " + ui.escapeHtml(cx.mac || "-") + "</span></td>" +
           "<td><strong>" + st.formatCurrency(os.valorAtraso) + "</strong><br><span style='font-size:0.78rem;color:#5b6b84;'>" + os.diasAtraso + " dias</span></td>" +
           "<td>" + ui.statusBadgeHtml(os) + extraInfo + "</td>" +
-          '<td><button type="button" class="btn btn-outline" style="padding:6px 10px;font-size:0.8rem;" data-print-os="' + ui.escapeHtml(os.id) + '">Imprimir</button></td>' +
+          '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-outline" style="padding:6px 10px;font-size:0.8rem;" data-print-os="' + ui.escapeHtml(os.id) + '">Imprimir</button>' +
+            '<button type="button" class="btn btn-outline" style="padding:6px 10px;font-size:0.8rem;color:#dc2626;border-color:#fca5a5;" data-remove-os="' + ui.escapeHtml(os.id) + '" title="Cancelar / remover OS da rota">Remover</button>' +
+          "</div></td>" +
           "</tr>"
         );
       })
@@ -539,7 +542,7 @@ window.GigaBoyAdmin = (function () {
         "</div>" +
         '<div class="table-wrap">' +
           '<table class="os-table">' +
-            "<thead><tr><th>Protocolo</th><th>Cliente / Endereço</th><th>Bairro</th><th>Equipamento</th><th>Atraso</th><th>Status / Conclusão</th><th>Imprimir</th></tr></thead>" +
+            "<thead><tr><th>Protocolo</th><th>Cliente / Endereço</th><th>Bairro</th><th>Equipamento</th><th>Atraso</th><th>Status / Conclusão</th><th>Ações</th></tr></thead>" +
             "<tbody>" + tableRows + "</tbody>" +
           "</table>" +
         "</div>" +
@@ -597,6 +600,32 @@ window.GigaBoyAdmin = (function () {
           return item.id === targetId;
         });
         printOrdersList(found);
+      });
+    }
+
+    var removeRowBtns = container.querySelectorAll("[data-remove-os]");
+    for (var rm = 0; rm < removeRowBtns.length; rm++) {
+      removeRowBtns[rm].addEventListener("click", function () {
+        var targetId = this.getAttribute("data-remove-os");
+        var targetOs = state.orders.find(function (item) {
+          return item.id === targetId;
+        });
+        if (!targetOs) return;
+        var ok = window.confirm(
+          "Cancelar e remover a OS Nº " +
+            (targetOs.numeroOs || "-") +
+            " (" +
+            targetOs.cliente +
+            ") da rota?"
+        );
+        if (!ok) return;
+        st.removeOrder(targetId).then(function (res) {
+          if (res && res.ok) {
+            ui.showToast("OS cancelada e removida da rota!");
+          } else {
+            ui.showToast((res && res.error) || "Erro ao remover OS.");
+          }
+        });
       });
     }
 

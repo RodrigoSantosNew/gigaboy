@@ -404,6 +404,9 @@ window.GigaBoyMotoboy = (function () {
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
         '<button id="btn-registrar-visita" class="btn btn-secondary btn-lg" style="width:100%;" type="button">Registrar tentativa (continua aberta)</button>' +
         '<button id="btn-salvar-conclusao" class="btn btn-primary btn-lg" style="width:100%;" type="button">Concluir / Encerrar OS</button>' +
+        (st.canCurrentUserRemove && st.canCurrentUserRemove()
+          ? '<button id="btn-remover-os-modal" class="btn btn-outline" style="width:100%;margin-top:6px;color:#dc2626;border-color:#fca5a5;" type="button">Cancelar / Remover esta OS da rota</button>'
+          : "") +
       "</div>"
     );
 
@@ -543,6 +546,24 @@ window.GigaBoyMotoboy = (function () {
       ui.closeModal();
       ui.showToast("OS salva: " + (result ? result.os.conclusaoLabel : ""));
     });
+
+    var btnRemModal = document.getElementById("btn-remover-os-modal");
+    if (btnRemModal) {
+      btnRemModal.addEventListener("click", function () {
+        var ok = window.confirm(
+          "Cancelar e remover a OS Nº " + (os.numeroOs || "-") + " (" + os.cliente + ") da rota?"
+        );
+        if (!ok) return;
+        st.removeOrder(os.id).then(function (res) {
+          ui.closeModal();
+          if (res && res.ok) {
+            ui.showToast("OS cancelada e removida da rota!");
+          } else {
+            ui.showToast((res && res.error) || "Erro ao remover OS.");
+          }
+        });
+      });
+    }
   }
 
   function renderOrderCard(os, ui) {
