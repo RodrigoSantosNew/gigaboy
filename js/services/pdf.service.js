@@ -314,9 +314,10 @@ window.GigaBoyPDF = (function () {
           return Promise.all(pagePromises);
         })
         .then(function (pagesText) {
-          // Junta páginas caso uma OS quebre no meio, depois fatia a cada "TIPO:"
+          // Junta páginas caso uma OS quebre no meio, depois fatia SOMENTE no cabeçalho da OS ("TIPO: ..., Nº: ...")
+          // (Cuidado: dentro de PONTO DE ACESSO também existe "TIPO: F", então exigimos início de linha + Nº:!)
           var fullDocText = pagesText.join("\n");
-          var chunks = fullDocText.split(/(?=TIPO:\s)/i);
+          var chunks = fullDocText.split(/(?=(?:^|\n)\s*TIPO:[^\n]*N[º°]:)/i);
           var allBlocks = [];
           for (var c = 0; c < chunks.length; c++) {
             if (/CLIENTE:/i.test(chunks[c])) {

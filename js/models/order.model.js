@@ -228,18 +228,20 @@ window.GigaBoyState = (function () {
       var k = String(item.numeroOs || item.protocolo || item.id);
       if (indexByKey[k] != null) {
         duplicates++;
-        // Se a OS existente ainda estava pendente, atualiza campos novos do PDF (ex: 2º endereço de retirada) sem perder tentativas/fotos!
+        // Atualiza todos os dados vindos do PDF/CSV (descrição, 2º endereço, CTO, MAC, débitos) preservando visitas/fotos do motoboy!
         var existing = base[indexByKey[k]];
         if (existing) {
-          if (item.enderecoRetirada && !existing.enderecoRetirada) {
-            existing.enderecoRetirada = item.enderecoRetirada;
-          }
-          if (item.descricaoCompleta && !existing.descricaoCompleta) {
-            existing.descricaoCompleta = item.descricaoCompleta;
-          }
-          if (item.referencia && !existing.referencia) {
-            existing.referencia = item.referencia;
-          }
+          existing.rua = item.rua || existing.rua;
+          existing.bairro = item.bairro || existing.bairro;
+          existing.cidade = item.cidade || existing.cidade;
+          existing.referencia = item.referencia || existing.referencia || "";
+          existing.enderecoRetirada = item.enderecoRetirada || existing.enderecoRetirada || "";
+          existing.descricaoCompleta = item.descricaoCompleta || existing.descricaoCompleta || "";
+          existing.conexao = item.conexao || existing.conexao;
+          existing.financeiro = item.financeiro || existing.financeiro;
+          existing.valorAtraso = item.valorAtraso || existing.valorAtraso;
+          existing.equipamentosEsperados = item.equipamentosEsperados || existing.equipamentosEsperados;
+          existing.equipamentoEsperado = item.equipamentoEsperado || existing.equipamentoEsperado;
           toUpload.push(existing);
         }
       } else {

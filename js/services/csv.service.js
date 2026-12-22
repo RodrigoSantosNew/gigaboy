@@ -14,7 +14,12 @@ window.GigaBoyCSV = (function () {
     bairro: ["bairro", "setor"],
     cidade: ["cidade", "municipio", "município"],
     plano: ["plano", "plano de acesso", "servico", "serviço"],
-    tipo: ["tipo", "tipo os", "assunto", "motivo", "descricao", "descrição"],
+    tipo: ["tipo", "tipo os", "assunto", "motivo"],
+    descricao: ["descricao", "descrição", "descricoes", "descrições", "relato", "detalhes"],
+    referencia: ["referencia", "referência", "complemento", "ponto de referencia"],
+    abertura: ["abertura", "data abertura", "data hora abertura", "data/hora abertura"],
+    operador: ["operador", "atendente"],
+    debitos: ["debitos", "débitos", "faturas"],
     valorAtraso: ["valor", "valor atraso", "atraso", "debito", "débito", "total"],
     diasAtraso: ["dias", "dias atraso", "atraso dias"],
     olt: ["olt"],
@@ -178,22 +183,47 @@ window.GigaBoyCSV = (function () {
       var cidade = get("cidade") || "Coxim-MS";
       var numeroOs = get("numeroOs") || String(281200 + i);
       var protocolo = get("protocolo") || "MK-" + numeroOs;
-      var equipRaw = get("equipamento") || "ONU Fibra";
+      var equipRaw = get("equipamento") || "ONU / Roteador";
+      var descVal = get("descricao") || "";
+      var refVal = get("referencia") || "";
+      var pickupAddr =
+        descVal && window.GigaBoyPDF && window.GigaBoyPDF.extractPickupAddressFromDesc
+          ? window.GigaBoyPDF.extractPickupAddressFromDesc(descVal, rua)
+          : "";
+      var debitosRaw = get("debitos") || "";
+      var faturasList = debitosRaw
+        ? debitosRaw
+            .split(";")
+            .map(function (s) {
+              return s.trim();
+            })
+            .filter(Boolean)
+        : [];
+      var valAtraso = parseCurrency(get("valorAtraso"));
+      if (!valAtraso && faturasList.length) {
+        for (var f = 0; f < faturasList.length; f++) {
+          var mVal = faturasList[f].match(/R\$\s*([\d.,]+)/i);
+          if (mVal && mVal[1]) valAtraso += parseCurrency(mVal[1]);
+        }
+      }
 
       orders.push({
-        id: "OS-CSV-" + numeroOs + "-" + i,
+        id: "OS-MK-" + numeroOs,
         numeroOs: numeroOs,
         protocolo: protocolo,
-        aberturaEm: new Date().toLocaleDateString("pt-BR"),
-        operador: "MK CSV",
+        aberturaEm: get("abertura") || new Date().toLocaleDateString("pt-BR"),
+        operador: get("operador") || "MK CSV",
         cliente: cliente,
         cpf: get("cpf"),
         telefone: get("telefone").replace(/\D/g, ""),
         rua: rua,
+        referencia: refVal,
+        enderecoRetirada: pickupAddr,
+        descricaoCompleta: descVal,
         bairro: bairro,
         cidade: cidade,
         plano: get("plano") || "Fibra",
-        valorAtraso: parseCurrency(get("valorAtraso")),
+        valorAtraso: valAtraso,
         diasAtraso: parseInt(get("diasAtraso"), 10) || 0,
         tipo: get("tipo") || "OS Importada MK",
         conexao: {
@@ -205,11 +235,11 @@ window.GigaBoyCSV = (function () {
           mac: get("mac") || "-",
         },
         financeiro: {
-          faturas: [],
+          faturas: faturasList,
           proporcional: 0,
           multa: 0,
           valorEquipamento: 0,
-          serasa: false,
+          serasa: /SERASA/i.test(descVal + " " + get("tipo")),
         },
         equipamentosEsperados: [{ tipo: "Equip.", marca: equipRaw, modelo: "" }],
         equipamentoEsperado: { marca: equipRaw, modelo: "" },
