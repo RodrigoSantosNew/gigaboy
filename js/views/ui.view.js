@@ -28,24 +28,83 @@ window.GigaBoyUI = (function () {
     return '<span class="' + wrapCls + '" aria-hidden="true"><span class="sprite-frame ' + cls + '"></span></span>';
   }
 
-  function statusBadgeHtml(os) {
+  // Converte texto pra CAIXA ALTA padrão brasileiro (só na tela do Admin, sem mexer no original do banco!)
+  function toAdminUpper(str) {
+    return String(str == null ? "" : str).toLocaleUpperCase("pt-BR");
+  }
+
+  // Dá aquela sensação gostosa de botão clicado (vibração leve no celular + pulso visual!)
+  function pulseButton(el) {
+    if (!el) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate(22);
+    } catch (e) {}
+    el.classList.remove("btn-flash-ok");
+    void el.offsetWidth;
+    el.classList.add("btn-flash-ok");
+  }
+
+  function statusBadgeHtml(os, forAdminUpper) {
+    var st = window.GigaBoyState;
+    function fmt(txt) {
+      var clean = String(txt == null ? "" : txt);
+      return escapeHtml(forAdminUpper ? toAdminUpper(clean) : clean);
+    }
+
+    var badges = [];
+    if (os.outraUnidade) {
+      var uLbl = os.unidadeOrigem && os.unidadeOrigem !== "Outra Unidade"
+        ? "Unid. " + os.unidadeOrigem + " (Hoje)"
+        : "Outra Unidade (Fazer Hoje)";
+      badges.push('<span class="badge badge-unidade">' + fmt(uLbl) + "</span>");
+    }
+
+    if (st.isReadyForSerasa && st.isReadyForSerasa(os)) {
+      badges.push('<span class="badge badge-serasa">' + fmt("Pronta p/ Cancelamento / Serasa") + "</span>");
+      return badges.join(" ");
+    }
+
     if (os.status === "a_caminho") {
-      var mins = window.GigaBoyState.minutesSince(os.saidaEm);
-      return '<span class="badge badge-caminho">A caminho (' + mins + " min)</span>";
+      var mins = st.minutesSince(os.saidaEm);
+      badges.push('<span class="badge badge-caminho">' + fmt("A caminho (" + mins + " min)") + "</span>");
+      return badges.join(" ");
     }
     if (os.status === "no_local") {
-      return '<span class="badge badge-local">No local</span>';
+      badges.push('<span class="badge badge-local">' + fmt("No local") + "</span>");
+      return badges.join(" ");
     }
     if (os.status === "concluida") {
+      var rawLbl = os.conclusaoLabel || "Concluída";
+      var isMultilineOrLong = rawLbl.indexOf("\n") !== -1 || rawLbl.length > 42;
+      var shortLbl = isMultilineOrLong
+        ? os.conclusao === "retirado"
+          ? "Equipamento retirado"
+          : "Concluída"
+        : rawLbl;
       if (os.conclusao === "ausente" || os.conclusao === "recusou") {
-        return '<span class="badge badge-ausente">' + escapeHtml(os.conclusaoLabel) + "</span>";
+        badges.push('<span class="badge badge-ausente">' + fmt(shortLbl) + "</span>");
+      } else if (os.conclusao === "mudou_se") {
+        badges.push('<span class="badge badge-local">' + fmt("Mudou-se (Concluída)") + "</span>");
+      } else if (os.conclusao === "pagar_ate") {
+        badges.push('<span class="badge badge-promessa">' + fmt(shortLbl) + "</span>");
+      } else {
+        badges.push('<span class="badge badge-concluida">' + fmt(shortLbl) + "</span>");
       }
-      if (os.conclusao === "pagar_ate") {
-        return '<span class="badge badge-promessa">' + escapeHtml(os.conclusaoLabel) + "</span>";
-      }
-      return '<span class="badge badge-concluida">' + escapeHtml(os.conclusaoLabel) + "</span>";
+      return badges.join(" ");
     }
-    return '<span class="badge badge-pendente">Pendente</span>';
+
+    var vCount = st.getAbsentVisitCount ? st.getAbsentVisitCount(os) : 0;
+    if (vCount > 0) {
+      var visitedToday = st.isVisitedToday && st.isVisitedToday(os);
+      var visitTxt = visitedToday
+        ? "Visitado hoje (" + vCount + "/3)"
+        : "Aguarda " + (vCount + 1) + "ª visita (" + vCount + "/3)";
+      badges.push('<span class="badge badge-visita">' + fmt(visitTxt) + "</span>");
+      return badges.join(" ");
+    }
+
+    badges.push('<span class="badge badge-pendente">' + fmt("Pendente") + "</span>");
+    return badges.join(" ");
   }
 
   function showShortAnimation(kind, text, durationMs) {
@@ -77,6 +136,7 @@ window.GigaBoyUI = (function () {
     var backdrop = document.getElementById("app-modal-backdrop");
     var content = document.getElementById("app-modal-content");
     if (!backdrop || !content) return;
+    content.style.maxWidth = "";
     content.innerHTML = html;
     backdrop.classList.remove("hidden");
   }
@@ -97,6 +157,30 @@ window.GigaBoyUI = (function () {
     }, 3000);
   }
 
+  // Abre qualquer foto em tela cheia pra conferir etiqueta, MAC ou fachada da casa!
+  function openPhotoLightbox(src, caption) {
+    if (!src) return;
+    var existing = document.getElementById("gb-photo-lightbox");
+    if (existing) existing.remove();
+
+    var wrap = document.createElement("div");
+    wrap.id = "gb-photo-lightbox";
+    wrap.className = "photo-lightbox";
+    wrap.innerHTML =
+      '<div class="photo-lightbox-bar">' +
+        "<span>" + escapeHtml(caption || "Foto ampliada") + "</span>" +
+        '<button type="button" class="btn btn-primary" style="padding:8px 14px;" id="gb-lightbox-close">Fechar ×</button>' +
+      "</div>" +
+      '<img src="' + src + '" alt="' + escapeHtml(caption || "Foto") + '" />';
+
+    document.body.appendChild(wrap);
+    wrap.addEventListener("click", function (e) {
+      if (e.target === wrap || e.target.id === "gb-lightbox-close") {
+        wrap.remove();
+      }
+    });
+  }
+
   // Modal de cadastro rápido: só nome, endereço e bairro (bem direto!)
   function openNewOrderModal() {
     openModal(
@@ -112,12 +196,29 @@ window.GigaBoyUI = (function () {
         '<div class="form-field"><label>2º Endereço / Local de retirada (opcional)</label><input id="man-retirada" type="text" placeholder="Se mudou-se / retirar em outro endereço" /></div>' +
         '<div class="form-field"><label>Telefone (opcional)</label><input id="man-fone" type="tel" placeholder="Ex.: 67999001122" /></div>' +
         '<div class="form-field"><label>Observação / Motivo (opcional)</label><input id="man-obs" type="text" placeholder="Ex.: Retirar roteador" /></div>' +
+        '<div class="form-box" style="background:#fff7ed;border-color:#fb923c;margin-top:4px;margin-bottom:12px;padding:10px 12px;">' +
+          '<label style="display:flex;align-items:center;gap:8px;font-weight:800;color:#9a3412;cursor:pointer;">' +
+            '<input id="man-outra-unidade" type="checkbox" /> OS de Outra Unidade (fazer hoje / prioridade)' +
+          "</label>" +
+          '<div id="man-unidade-wrap" class="hidden" style="margin-top:8px;">' +
+            '<input id="man-unidade-nome" type="text" placeholder="Qual unidade solicitou? (Ex.: Campo Grande, São Gabriel...)" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #fdba74;" />' +
+          "</div>" +
+        "</div>" +
         '<button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Salvar OS</button>' +
       "</form>"
     );
 
+    var chkUnid = document.getElementById("man-outra-unidade");
+    var wrapUnid = document.getElementById("man-unidade-wrap");
+    if (chkUnid && wrapUnid) {
+      chkUnid.addEventListener("change", function () {
+        wrapUnid.classList.toggle("hidden", !this.checked);
+      });
+    }
+
     document.getElementById("manual-os-form").addEventListener("submit", function (e) {
       e.preventDefault();
+      var isUnid = Boolean(document.getElementById("man-outra-unidade").checked);
       var os = window.GigaBoyState.addManualOrder({
         cliente: document.getElementById("man-cliente").value,
         rua: document.getElementById("man-rua").value,
@@ -125,6 +226,8 @@ window.GigaBoyUI = (function () {
         enderecoRetirada: document.getElementById("man-retirada").value,
         telefone: document.getElementById("man-fone").value,
         observacao: document.getElementById("man-obs").value,
+        outraUnidade: isUnid,
+        unidadeOrigem: isUnid ? document.getElementById("man-unidade-nome").value : "",
       });
       if (!os) {
         showToast("Preencha nome, endereço e bairro.");
@@ -137,6 +240,8 @@ window.GigaBoyUI = (function () {
 
   return {
     escapeHtml: escapeHtml,
+    toAdminUpper: toAdminUpper,
+    pulseButton: pulseButton,
     openNewOrderModal: openNewOrderModal,
     renderSprite: renderSprite,
     statusBadgeHtml: statusBadgeHtml,
@@ -145,5 +250,6 @@ window.GigaBoyUI = (function () {
     openModal: openModal,
     closeModal: closeModal,
     showToast: showToast,
+    openPhotoLightbox: openPhotoLightbox,
   };
 })();

@@ -306,6 +306,20 @@ window.GigaBoyCSV = (function () {
     var rows = orders.map(function (os) {
       var gps = os.gpsCasa ? os.gpsCasa.lat.toFixed(6) + ", " + os.gpsCasa.lng.toFixed(6) : "";
       var eqRec = os.conclusao === "retirado" ? "Sim" : "Não";
+      var reportParts = [];
+      if (Array.isArray(os.tentativas) && os.tentativas.length > 0) {
+        for (var t = 0; t < os.tentativas.length; t++) {
+          if (os.tentativas[t] && os.tentativas[t].relato) {
+            reportParts.push("[" + (os.tentativas[t].dataHora || "-") + "] " + os.tentativas[t].relato);
+          }
+        }
+      }
+      if (os.observacao) {
+        reportParts.push(os.observacao);
+      } else if (os.conclusaoLabel) {
+        reportParts.push(os.conclusaoLabel);
+      }
+      var reportUpper = reportParts.join("\n").toLocaleUpperCase("pt-BR");
       return [
         os.numeroOs,
         os.protocolo,
@@ -314,7 +328,7 @@ window.GigaBoyCSV = (function () {
         os.rua,
         os.bairro,
         os.status,
-        os.observacao || os.conclusaoLabel || "",
+        reportUpper,
         eqRec,
         gps,
         os.concluidaEm || "",

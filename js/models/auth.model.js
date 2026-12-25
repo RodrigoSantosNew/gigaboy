@@ -9,7 +9,11 @@ window.GigaBoyAuth = (function () {
   ];
 
   function isFileMode() {
-    return Boolean(window.location && window.location.protocol === "file:");
+    if (!window.location) return false;
+    if (window.location.protocol === "file:") return true;
+    var host = window.location.hostname || "";
+    var isLocalHost = host === "127.0.0.1" || host === "localhost";
+    return Boolean(isLocalHost && window.location.search.indexOf("preview=1") !== -1);
   }
 
   function loadUsers() {

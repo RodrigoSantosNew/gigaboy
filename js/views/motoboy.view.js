@@ -34,6 +34,13 @@ window.GigaBoyMotoboy = (function () {
     return url;
   }
 
+  function formatTimeShortBr(isoStr) {
+    if (!isoStr) return "";
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+
   function formatDateTimeBr(isoStr) {
     if (!isoStr) return "";
     var d = new Date(isoStr);
@@ -44,6 +51,20 @@ window.GigaBoyMotoboy = (function () {
       hour: "2-digit",
       minute: "2-digit",
     });
+  }
+
+  // Tenta salvar o GPS em segundo plano sem travar o motoboy se o GPS estiver desligado!
+  function tryAutoCaptureGps(orderId) {
+    if (!navigator.geolocation || !window.GigaBoyState) return;
+    navigator.geolocation.getCurrentPosition(
+      function (pos) {
+        if (pos && pos.coords) {
+          window.GigaBoyState.saveOrderGps(orderId, pos.coords.latitude, pos.coords.longitude);
+        }
+      },
+      function () {},
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
   }
 
   function compressImageFile(file, maxDim, callback) {
@@ -90,9 +111,10 @@ window.GigaBoyMotoboy = (function () {
     if (os.tentativas && os.tentativas.length > 0) {
       for (var i = 0; i < os.tentativas.length; i++) {
         var t = os.tentativas[i];
-        var who = t.motoboy ? " — " + t.motoboy : "";
+        var roleTag = t.perfil ? " [" + t.perfil + "]" : "";
+        var who = t.motoboy ? " — " + t.motoboy + roleTag : "";
         items.push(
-          '<div class="history-item"><strong>Visita (' +
+          '<div class="history-item"><strong>Registro (' +
             ui.escapeHtml(t.dataHora) +
             ui.escapeHtml(who) +
             "):</strong> " +
@@ -128,12 +150,15 @@ window.GigaBoyMotoboy = (function () {
       }
       if (det.texto) extra += " • Motivo: " + det.texto;
 
+      var whoConcl = os.atendidoPor
+        ? os.atendidoPor + (os.atendidoPerfil ? " [" + os.atendidoPerfil + "]" : "")
+        : "";
       items.push(
         '<div class="history-item"><strong>O que aconteceu (' +
           ui.escapeHtml(formatDateTimeBr(os.concluidaEm)) +
           "):</strong> " +
           ui.escapeHtml(os.conclusaoLabel || "Concluída") +
-          (os.atendidoPor ? " • <em>Por: " + ui.escapeHtml(os.atendidoPor) + "</em>" : "") +
+          (whoConcl ? " • <em>Por: " + ui.escapeHtml(whoConcl) + "</em>" : "") +
           ui.escapeHtml(extra) +
           "</div>"
       );
@@ -263,7 +288,15 @@ window.GigaBoyMotoboy = (function () {
       : os.fotoEquipamento
       ? [os.fotoEquipamento]
       : [];
-    var eqRecovered = os.conclusao === "retirado" || eqPhotos.length > 0;
+    var existingSeriais = Array.isArray(os.seriaisEquipamento)
+      ? os.seriaisEquipamento
+      : os.detalhesConclusao && Array.isArray(os.detalhesConclusao.seriais)
+      ? os.detalhesConclusao.seriais
+      : [];
+    var serial1Val = existingSeriais[0] || "";
+    var serial2Val = existingSeriais[1] || "";
+
+    var eqRecovered = os.conclusao === "retirado" || eqPhotos.length > 0 || existingSeriais.length > 0;
 
     var eqPhotosHtml = eqPhotos
       .map(function (src, idx) {
@@ -276,138 +309,147 @@ window.GigaBoyMotoboy = (function () {
       })
       .join("");
 
+    var hasSaida = Boolean(os.saidaEm);
+    var hasChegada = Boolean(os.chegadaEm || os.status === "no_local");
+    var saidaBtnClass = hasSaida ? "btn btn-done-blue" : "btn btn-secondary";
+    var saidaBtnText = hasSaida
+      ? "✓ Saída " + formatTimeShortBr(os.saidaEm)
+      : "Saí";
+    var chegueiBtnClass = hasChegada ? "btn btn-done-green" : "btn btn-outline";
+    var chegueiBtnText = hasChegada
+      ? "✓ Local " + (formatTimeShortBr(os.chegadaEm) || "OK")
+      : "Cheguei";
+    var absentVisits = st.getAbsentVisits ? st.getAbsentVisits(os) : [];
+    var absentCount = absentVisits.length;
+    var nextAbsentNum = Math.min(3, absentCount + 1);
+    var visitedTodayFlag = st.isVisitedToday ? st.isVisitedToday(os) : false;
+    var readySerasa = st.isReadyForSerasa && st.isReadyForSerasa(os);
+
     var descTextToShow = (os.descricaoCompleta || "").trim();
+    var visitsCountLabel =
+      "Visitas: " +
+      absentCount +
+      "/3" +
+      (readySerasa ? " • SERASA" : visitedTodayFlag ? " • Já visitada hoje" : "");
 
     ui.openModal(
-      '<div class="modal-header">' +
-        '<div><span class="badge badge-pendente">OS Nº ' +
-        ui.escapeHtml(os.numeroOs) +
-        " • Prot. " +
-        ui.escapeHtml(os.protocolo) +
-        "</span> " +
-        ui.statusBadgeHtml(os) +
-        '<h3 style="margin:6px 0 0;">' +
-        ui.escapeHtml(os.cliente) +
-        "</h3>" +
-        '<div style="font-size:0.8rem;color:#5b6b84;">CPF: ' +
-        ui.escapeHtml(os.cpf || "-") +
-        " • Fone: " +
-        ui.escapeHtml(os.telefone || "-") +
-        "</div></div>" +
+      '<div class="modal-header" style="margin-bottom:8px;">' +
+        '<div style="min-width:0;">' +
+          '<div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">' +
+            '<span class="badge badge-pendente">OS ' + ui.escapeHtml(os.numeroOs) + "</span>" +
+            '<span class="badge ' + (readySerasa ? "badge-serasa" : "badge-visita") + '">' + ui.escapeHtml(visitsCountLabel) + "</span>" +
+            ui.statusBadgeHtml(os) +
+          "</div>" +
+          '<h3 style="margin:5px 0 0;font-size:1.08rem;">' + ui.escapeHtml(os.cliente) + "</h3>" +
+        "</div>" +
         '<button class="modal-close" type="button" onclick="window.GigaBoyUI.closeModal()">×</button>' +
       "</div>" +
       houseMemHtml +
-      '<div class="form-box" style="background:#fffbeb;border:2px solid #f59e0b;margin-top:0;margin-bottom:12px;">' +
-        '<div style="font-weight:800;font-size:0.92rem;color:#92400e;margin-bottom:4px;">Descrição da Ordem de Serviço:</div>' +
-        '<div style="font-size:0.93rem;font-weight:600;line-height:1.45;white-space:pre-line;color:#0f2342;">' +
-        (descTextToShow
-          ? ui.escapeHtml(descTextToShow)
-          : '<span style="color:#64748b;font-weight:400;">Sem descrição adicional nesta OS.</span>') +
-        "</div>" +
+      (descTextToShow || hasPickupAddr
+        ? '<div class="form-box" style="background:#fffbeb;border:1.5px solid #f59e0b;margin:0 0 8px;padding:8px 10px;">' +
+            (hasPickupAddr
+              ? '<div style="color:#c2410c;font-weight:800;font-size:0.86rem;margin-bottom:2px;">2º End.: ' + ui.escapeHtml(os.enderecoRetirada) + "</div>"
+              : "") +
+            (descTextToShow
+              ? '<div style="font-size:0.84rem;font-weight:600;line-height:1.35;white-space:pre-line;color:#0f2342;">' + ui.escapeHtml(descTextToShow) + "</div>"
+              : "") +
+          "</div>"
+        : "") +
+      '<div style="font-size:0.86rem;line-height:1.35;margin-bottom:8px;color:#334155;">' +
+        "<strong>" + (hasPickupAddr ? "1º End.:" : "End.:") + "</strong> " + ui.escapeHtml(cadAddress) +
+        (os.referencia ? " (" + ui.escapeHtml(os.referencia) + ")" : "") +
         (hasPickupAddr
-          ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #fbbf24;color:#c2410c;font-weight:800;font-size:0.9rem;">' +
-              "2º Endereço detectado na descrição: " +
-              ui.escapeHtml(os.enderecoRetirada) +
-            "</div>"
+          ? ' <a href="' + cadMapsUrl + '" target="_blank" rel="noopener" style="font-size:0.78rem;">Maps 1º</a>'
           : "") +
       "</div>" +
-      '<div style="font-size:0.92rem;line-height:1.55;margin-bottom:10px;">' +
-        "<div><strong>" + (hasPickupAddr ? "Endereço do cadastro (1º end.):" : "Endereço:") + "</strong> " + ui.escapeHtml(cadAddress) +
-        (hasPickupAddr
-          ? ' <span style="font-size:0.8rem;">(<a href="' + cadMapsUrl + '" target="_blank" rel="noopener">Maps 1º end.</a> • <a href="' + cadWazeUrl + '" target="_blank" rel="noopener">Waze 1º end.</a>)</span>'
-          : "") +
-        "</div>" +
-        (os.referencia ? "<div><strong>Referência:</strong> " + ui.escapeHtml(os.referencia) + "</div>" : "") +
-      "</div>" +
-      '<div class="action-grid" style="margin-top:0;margin-bottom:14px;">' +
-        '<button type="button" id="btn-sai-endereco" class="btn btn-secondary">Saí para o endereço</button>' +
-        '<button type="button" id="btn-cheguei" class="btn btn-outline">Cheguei</button>' +
+      '<div class="motoboy-quick-grid-3">' +
+        '<button type="button" id="btn-sai-endereco" class="' + saidaBtnClass + '">' + ui.escapeHtml(saidaBtnText) + "</button>" +
+        '<button type="button" id="btn-cheguei" class="' + chegueiBtnClass + '">' + ui.escapeHtml(chegueiBtnText) + "</button>" +
         '<a id="btn-nav-maps" class="btn btn-primary" href="' + mapsUrl + '" target="_blank" rel="noopener">' +
-          (hasPickupAddr ? "Maps (2º Endereço)" : "Navegar no Google Maps") +
+          (hasPickupAddr ? "Maps 2º" : "Maps") +
         "</a>" +
         '<a id="btn-nav-waze" class="btn btn-outline" href="' + wazeUrl + '" target="_blank" rel="noopener">' +
-          (hasPickupAddr ? "Waze (2º Endereço)" : "Abrir no Waze") +
+          (hasPickupAddr ? "Waze 2º" : "Waze") +
         "</a>" +
         '<a class="btn btn-outline" href="' + telUrl + '">Ligar</a>' +
-        '<a class="btn btn-outline" href="' + waUrl + '" target="_blank" rel="noopener">WhatsApp</a>' +
+        '<a class="btn btn-outline" href="' + waUrl + '" target="_blank" rel="noopener">Whats</a>' +
       "</div>" +
-      buildHistoryHtml(os, ui) +
-      '<div style="font-size:0.88rem;line-height:1.55;margin-bottom:12px;">' +
-        "<div><strong>Plano:</strong> " + ui.escapeHtml(os.plano) + "</div>" +
-        "<div><strong>Conexão:</strong> " +
-        ui.escapeHtml((cx.olt || "-") + " | CTO: " + (cx.cto || "-") + " | Porta: " + (cx.porta || "-")) +
-        "</div>" +
-        "<div><strong>Login:</strong> " + ui.escapeHtml(cx.login || "-") + " | <strong>MAC:</strong> <code>" + ui.escapeHtml(cx.mac || "-") + "</code></div>" +
-        "<div><strong>Equipamento(s) esperado(s):</strong> " +
-        eqList
-          .map(function (e) {
-            return ui.escapeHtml((e.tipo ? e.tipo + ": " : "") + e.marca + " " + e.modelo);
-          })
-          .join(" + ") +
-        "</div>" +
+      '<div class="motoboy-quick-grid-2">' +
+        '<button type="button" id="btn-capturar-gps" class="btn ' + (gps ? "btn-done-blue" : "btn-outline") + '">' +
+          (gps ? "✓ GPS salvo" : "Salvar GPS") +
+        "</button>" +
+        '<label for="foto-casa-input" class="btn ' + (os.fotoCasa ? "btn-done-green" : "btn-outline") + '" style="margin:0;cursor:pointer;">' +
+          (os.fotoCasa ? "✓ Foto casa" : "Foto casa") +
+        "</label>" +
+        '<input id="foto-casa-input" type="file" accept="image/*" capture="environment" class="hidden" />' +
       "</div>" +
-      '<div class="form-box" style="margin-bottom:12px;margin-top:0;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">' +
-          "<strong>Resumo financeiro (" + os.diasAtraso + " dias de atraso)</strong>" +
-          (fin.serasa ? '<span class="badge badge-hoje">Sujeito ao Serasa</span>' : "") +
-        "</div>" +
-        '<div style="font-size:0.85rem;margin-top:6px;">' +
-          "Atraso: <strong>" + st.formatCurrency(os.valorAtraso) + "</strong> • Proporcional: " +
-          st.formatCurrency(fin.proporcional || 0) + " • Multa: " +
-          st.formatCurrency(fin.multa || 0) + " • Valor equip.: " +
-          st.formatCurrency(fin.valorEquipamento || 0) +
-        "</div>" +
-        (faturasHtml ? '<div style="margin-top:6px;">' + faturasHtml + "</div>" : "") +
-      "</div>" +
-      '<div class="gps-box">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-          "<strong>GPS da casa do cliente</strong>" +
-          '<button type="button" id="btn-capturar-gps" class="btn btn-secondary" style="padding:8px 12px;font-size:0.85rem;">Salvar GPS atual</button>' +
-        "</div>" +
-        gpsInfoHtml +
-        '<div style="display:flex;gap:8px;margin-top:8px;">' +
-          '<input id="gps-manual-input" type="text" placeholder="Ou cole lat, lng (ex: -18.5067, -54.7602)" style="flex:1;padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.84rem;" value="' +
-          (gps ? gps.lat.toFixed(6) + ", " + gps.lng.toFixed(6) : "") +
-          '" />' +
-          '<button type="button" id="btn-salvar-gps-manual" class="btn btn-outline" style="padding:8px 10px;font-size:0.82rem;">Salvar</button>' +
-        "</div>" +
-      "</div>" +
-      '<div class="form-box" style="margin-bottom:14px;">' +
-        '<div class="form-field" style="margin-bottom:0;">' +
-          '<label for="foto-casa-input">Foto da casa do cliente</label>' +
-          '<input id="foto-casa-input" type="file" accept="image/*" capture="environment" />' +
-          (os.fotoCasa
-            ? '<img id="foto-casa-preview" class="photo-preview" src="' + os.fotoCasa + '" alt="Foto da casa do cliente" />' +
-              '<button type="button" id="btn-remover-foto-casa" class="btn btn-outline" style="margin-top:6px;padding:6px 10px;font-size:0.8rem;">Remover foto da casa</button>'
-            : "") +
-        "</div>" +
-      "</div>" +
-      '<hr style="border:0;border-top:1px solid #dce4f0;margin:16px 0;" />' +
-      '<h4 style="margin:0 0 8px;">Concluir visita</h4>' +
-      '<div class="form-field">' +
-        '<label for="os-observacao">O que aconteceu? (escreva aqui)</label>' +
-        '<textarea id="os-observacao" rows="3" placeholder="Ex.: cliente não estava, combinou pagar sexta, equipamento retirado...">' +
-        ui.escapeHtml(os.observacao || "") +
+      (os.fotoCasa
+        ? '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">' +
+            '<img id="foto-casa-preview" class="photo-preview" style="max-height:64px;margin:0;border-radius:8px;" src="' + os.fotoCasa + '" alt="Foto da casa" />' +
+            '<button type="button" id="btn-remover-foto-casa" class="btn btn-outline" style="padding:5px 9px;font-size:0.76rem;">Remover</button>' +
+          "</div>"
+        : "") +
+      '<div class="form-field" style="margin-bottom:8px;">' +
+        '<textarea id="os-observacao" rows="2" placeholder="Relato da visita..." style="padding:8px 10px;font-size:0.9rem;">' +
+          ui.escapeHtml(os.observacao || "") +
         "</textarea>" +
       "</div>" +
-      '<div class="form-box" style="margin-bottom:14px;">' +
-        '<label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">' +
-          '<input id="os-equip-recuperado" type="checkbox" ' + (eqRecovered ? "checked" : "") + ' /> Consegui recuperar o equipamento' +
+      '<div class="form-box" style="margin:0 0 8px;padding:8px 10px;">' +
+        '<label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;cursor:pointer;">' +
+          '<input id="os-equip-recuperado" type="checkbox" ' + (eqRecovered ? "checked" : "") + ' /> Equipamento recuperado' +
         "</label>" +
-        '<div id="foto-equip-wrap" class="' + (eqRecovered ? "" : "hidden") + '" style="margin-top:10px;">' +
-          '<div style="font-size:0.85rem;font-weight:700;margin-bottom:6px;">Fotos do(s) equipamento(s) recuperado(s) (' + eqPhotos.length + ")</div>" +
-          '<input id="foto-equip-input" type="file" accept="image/*" capture="environment" class="hidden" />' +
-          '<button id="btn-add-foto-equip" type="button" class="btn btn-secondary" style="padding:9px 14px;font-size:0.88rem;">+ Tirar / Adicionar foto do equipamento</button>' +
+        '<div id="foto-equip-wrap" class="' + (eqRecovered ? "" : "hidden") + '" style="margin-top:8px;">' +
+          '<div style="font-size:0.78rem;margin-bottom:6px;color:#334155;">MAC: <code>' + ui.escapeHtml(cx.mac || "-") + "</code></div>" +
+          '<div class="form-field" style="margin-bottom:6px;">' +
+            '<input id="os-serial-1" type="text" value="' + ui.escapeHtml(serial1Val) + '" placeholder="Serial 1 (opcional)" autocomplete="off" style="padding:8px 10px;font-size:0.88rem;" />' +
+          "</div>" +
+          '<div id="serial-2-wrap" class="form-field ' + (serial2Val ? "" : "hidden") + '" style="margin-bottom:6px;">' +
+            '<input id="os-serial-2" type="text" value="' + ui.escapeHtml(serial2Val) + '" placeholder="Serial 2 (opcional)" autocomplete="off" style="padding:8px 10px;font-size:0.88rem;" />' +
+          "</div>" +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<button id="btn-add-serial-2" type="button" class="btn btn-outline ' + (serial2Val ? "hidden" : "") + '" style="padding:7px 10px;font-size:0.8rem;">+ Outro serial</button>' +
+            '<input id="foto-equip-input" type="file" accept="image/*" capture="environment" class="hidden" />' +
+            '<button id="btn-add-foto-equip" type="button" class="btn btn-secondary" style="padding:7px 10px;font-size:0.8rem;">+ Foto equip. (' + eqPhotos.length + ")</button>" +
+          "</div>" +
           (eqPhotosHtml ? '<div style="margin-top:6px;">' + eqPhotosHtml + "</div>" : "") +
         "</div>" +
       "</div>" +
-      '<div style="display:flex;flex-direction:column;gap:8px;">' +
-        '<button id="btn-registrar-visita" class="btn btn-secondary btn-lg" style="width:100%;" type="button">Registrar tentativa (continua aberta)</button>' +
-        '<button id="btn-salvar-conclusao" class="btn btn-primary btn-lg" style="width:100%;" type="button">Concluir / Encerrar OS</button>' +
-        (st.canCurrentUserRemove && st.canCurrentUserRemove()
-          ? '<button id="btn-remover-os-modal" class="btn btn-outline" style="width:100%;margin-top:6px;color:#dc2626;border-color:#fca5a5;" type="button">Cancelar / Remover esta OS da rota</button>'
+      '<div style="display:flex;flex-direction:column;gap:7px;margin-bottom:10px;">' +
+        '<button id="btn-salvar-conclusao" class="btn btn-primary btn-lg" style="width:100%;padding:12px;" type="button">Concluir / Encerrar</button>' +
+        '<div class="motoboy-quick-grid-2" style="margin-bottom:0;">' +
+          '<button id="btn-cliente-mudou" class="btn btn-outline" style="border-color:#f97316;color:#9a3412;" type="button">Cliente mudou-se</button>' +
+          (absentCount < 3 && os.status !== "concluida"
+            ? '<button id="btn-visita-ausente" class="btn" style="background:#d97706;color:#ffffff;box-shadow:0 3px 0 #92400e;" type="button">Ausente (' + nextAbsentNum + "/3)</button>"
+            : '<button id="btn-registrar-visita" class="btn btn-outline" type="button">Salvar obs.</button>') +
+        "</div>" +
+        (absentCount < 3 && os.status !== "concluida"
+          ? '<button id="btn-registrar-visita" class="btn btn-outline" style="width:100%;padding:7px;font-size:0.8rem;" type="button">Salvar obs.</button>'
           : "") +
-      "</div>"
+      "</div>" +
+      '<details class="motoboy-compact-details">' +
+        '<summary>Histórico (' + (Array.isArray(os.tentativas) ? os.tentativas.length : 0) + ")</summary>" +
+        '<div style="margin-top:6px;">' + buildHistoryHtml(os, ui) + "</div>" +
+      "</details>" +
+      '<details class="motoboy-compact-details">' +
+        "<summary>Dados técnicos, financeiro e GPS manual</summary>" +
+        '<div style="margin-top:6px;line-height:1.45;font-size:0.82rem;">' +
+          "<div><strong>Plano:</strong> " + ui.escapeHtml(os.plano) + "</div>" +
+          "<div><strong>Conexão:</strong> " + ui.escapeHtml((cx.olt || "-") + " | CTO: " + (cx.cto || "-") + " | Porta: " + (cx.porta || "-")) + "</div>" +
+          "<div><strong>Login:</strong> " + ui.escapeHtml(cx.login || "-") + " | <strong>MAC:</strong> <code>" + ui.escapeHtml(cx.mac || "-") + "</code></div>" +
+          "<div><strong>Equip.:</strong> " + eqList.map(function (e) { return ui.escapeHtml((e.tipo ? e.tipo + ": " : "") + e.marca + " " + e.modelo); }).join(" + ") + "</div>" +
+          '<div style="margin-top:4px;"><strong>Atraso:</strong> ' + st.formatCurrency(os.valorAtraso) + (faturasHtml ? "<div>" + faturasHtml + "</div>" : "") + "</div>" +
+          gpsInfoHtml +
+          '<div style="display:flex;gap:6px;margin-top:6px;">' +
+            '<input id="gps-manual-input" type="text" placeholder="lat, lng" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.82rem;" value="' +
+            (gps ? gps.lat.toFixed(6) + ", " + gps.lng.toFixed(6) : "") +
+            '" />' +
+            '<button type="button" id="btn-salvar-gps-manual" class="btn btn-outline" style="padding:6px 10px;font-size:0.8rem;">OK</button>' +
+          "</div>" +
+          (st.canCurrentUserRemove && st.canCurrentUserRemove()
+            ? '<button id="btn-remover-os-modal" class="btn btn-outline" style="width:100%;margin-top:8px;padding:7px;font-size:0.8rem;color:#dc2626;border-color:#fca5a5;" type="button">Remover OS</button>'
+            : "") +
+        "</div>" +
+      "</details>"
     );
 
     var equipCheckbox = document.getElementById("os-equip-recuperado");
@@ -415,6 +457,43 @@ window.GigaBoyMotoboy = (function () {
     if (equipCheckbox && fotoEquipWrap) {
       equipCheckbox.addEventListener("change", function () {
         fotoEquipWrap.classList.toggle("hidden", !this.checked);
+      });
+    }
+
+    var btnAddSerial2 = document.getElementById("btn-add-serial-2");
+    var serial2Wrap = document.getElementById("serial-2-wrap");
+    var serial1Input = document.getElementById("os-serial-1");
+    var serial2Input = document.getElementById("os-serial-2");
+    if (btnAddSerial2 && serial2Wrap) {
+      btnAddSerial2.addEventListener("click", function () {
+        ui.pulseButton(this);
+        serial2Wrap.classList.remove("hidden");
+        btnAddSerial2.classList.add("hidden");
+        if (serial2Input) serial2Input.focus();
+      });
+    }
+    function readTypedSerials() {
+      var list = [];
+      if (serial1Input && serial1Input.value.trim()) list.push(serial1Input.value.trim());
+      if (serial2Input && serial2Input.value.trim()) list.push(serial2Input.value.trim());
+      return list;
+    }
+    if (serial1Input) {
+      serial1Input.addEventListener("change", function () {
+        st.saveOrderSerials(os.id, readTypedSerials());
+      });
+    }
+    if (serial2Input) {
+      serial2Input.addEventListener("change", function () {
+        st.saveOrderSerials(os.id, readTypedSerials());
+      });
+    }
+
+    var zoomImgsMoto = document.querySelectorAll(".photo-preview");
+    for (var zm = 0; zm < zoomImgsMoto.length; zm++) {
+      zoomImgsMoto[zm].classList.add("photo-zoomable");
+      zoomImgsMoto[zm].addEventListener("click", function () {
+        ui.openPhotoLightbox(this.src, this.alt || "Foto");
       });
     }
 
@@ -446,54 +525,58 @@ window.GigaBoyMotoboy = (function () {
       });
     }
 
-    var btnSavePickup = document.getElementById("btn-save-pickup-addr");
-    if (btnSavePickup) {
-      btnSavePickup.addEventListener("click", function () {
-        var val = document.getElementById("pickup-addr-input").value;
-        st.updatePickupAddress(os.id, val);
-        ui.showToast(val.trim() ? "2º endereço de retirada salvo!" : "2º endereço removido.");
-        openOrderDetail(os.id);
-      });
-    }
-
     document.getElementById("btn-sai-endereco").addEventListener("click", function () {
+      ui.pulseButton(this);
       st.markOnTheWay(os.id);
+      ui.showToast("✓ Saída para o endereço registrada!");
       openOrderDetail(os.id);
     });
 
     document.getElementById("btn-cheguei").addEventListener("click", function () {
+      ui.pulseButton(this);
       st.markArrived(os.id);
+      if (!os.gpsCasa) tryAutoCaptureGps(os.id);
+      ui.showToast("✓ Chegada no local registrada!");
       openOrderDetail(os.id);
     });
 
     function onNavigateClick() {
+      ui.pulseButton(this);
       if (os.status === "pendente") {
         st.markOnTheWay(os.id);
+        ui.showToast("✓ Em rota! Abrindo navegação...");
       }
     }
     document.getElementById("btn-nav-maps").addEventListener("click", onNavigateClick);
     document.getElementById("btn-nav-waze").addEventListener("click", onNavigateClick);
 
     document.getElementById("btn-capturar-gps").addEventListener("click", function () {
+      var gpsBtn = this;
+      ui.pulseButton(gpsBtn);
       if (!navigator.geolocation) {
         ui.showToast("GPS não disponível neste navegador. Cole as coordenadas manualmente.");
         return;
       }
+      gpsBtn.disabled = true;
+      gpsBtn.textContent = "Obtendo GPS...";
       ui.showToast("Obtendo localização GPS...");
       navigator.geolocation.getCurrentPosition(
         function (pos) {
           st.saveOrderGps(os.id, pos.coords.latitude, pos.coords.longitude);
-          ui.showToast("GPS da casa salvo com sucesso!");
+          ui.showToast("✓ GPS da casa salvo com sucesso!");
           openOrderDetail(os.id);
         },
         function () {
-          ui.showToast("Não foi possível obter o GPS automático. Cole lat, lng manualmente.");
+          gpsBtn.disabled = false;
+          gpsBtn.textContent = "Salvar GPS";
+          ui.showToast("Não foi possível obter o GPS automático.");
         },
         { enableHighAccuracy: true, timeout: 10000 }
       );
     });
 
     document.getElementById("btn-salvar-gps-manual").addEventListener("click", function () {
+      ui.pulseButton(this);
       var raw = (document.getElementById("gps-manual-input").value || "").trim();
       var parts = raw.split(/[,\s]+/);
       if (parts.length < 2 || isNaN(Number(parts[0])) || isNaN(Number(parts[1]))) {
@@ -501,7 +584,7 @@ window.GigaBoyMotoboy = (function () {
         return;
       }
       st.saveOrderGps(os.id, Number(parts[0]), Number(parts[1]));
-      ui.showToast("GPS da casa salvo!");
+      ui.showToast("✓ GPS da casa salvo!");
       openOrderDetail(os.id);
     });
 
@@ -510,7 +593,7 @@ window.GigaBoyMotoboy = (function () {
       if (!file) return;
       compressImageFile(file, 600, function (dataUrl) {
         st.saveOrderPhoto(os.id, "fotoCasa", dataUrl);
-        ui.showToast("Foto da casa salva!");
+        ui.showToast("✓ Foto da casa salva!");
         openOrderDetail(os.id);
       });
     });
@@ -518,33 +601,86 @@ window.GigaBoyMotoboy = (function () {
     var btnRemCasa = document.getElementById("btn-remover-foto-casa");
     if (btnRemCasa) {
       btnRemCasa.addEventListener("click", function () {
+        ui.pulseButton(this);
         st.saveOrderPhoto(os.id, "fotoCasa", null);
         openOrderDetail(os.id);
       });
     }
 
+    var btnAusente = document.getElementById("btn-visita-ausente");
+    if (btnAusente) {
+      btnAusente.addEventListener("click", function () {
+        var btn = this;
+        ui.pulseButton(btn);
+        var obs = (document.getElementById("os-observacao").value || "").trim();
+        btn.disabled = true;
+        btn.textContent = "✓ Registrando visita...";
+        var res = st.registerAbsentVisit(os.id, obs);
+        ui.closeModal();
+        if (res && res.reachedThree) {
+          ui.showToast("✓ 3ª visita registrada (3 de 3)! OS encerrada e marcada p/ Cancelamento / Serasa.");
+        } else if (res) {
+          ui.showToast(
+            "✓ Visita " +
+              res.visitCount +
+              " de 3 registrada! OS continua aberta para próxima tentativa em outro dia/horário."
+          );
+        }
+      });
+    }
+
+    var btnMudou = document.getElementById("btn-cliente-mudou");
+    if (btnMudou) {
+      btnMudou.addEventListener("click", function () {
+        var btn = this;
+        ui.pulseButton(btn);
+        var obs = (document.getElementById("os-observacao").value || "").trim();
+        btn.disabled = true;
+        btn.textContent = "✓ Concluindo como Mudou-se...";
+        st.concludeOrder(
+          os.id,
+          "mudou_se",
+          { mudouSe: true },
+          obs || "Cliente mudou-se e não há mais informações no local",
+          "Motoboy"
+        );
+        ui.closeModal();
+        ui.showToast("✓ OS concluída como Mudou-se!");
+      });
+    }
+
     document.getElementById("btn-registrar-visita").addEventListener("click", function () {
+      var btn = this;
+      ui.pulseButton(btn);
       var obs = (document.getElementById("os-observacao").value || "").trim();
       if (!obs) {
         ui.showToast("Escreva o que aconteceu antes de registrar a tentativa.");
         return;
       }
-      st.addAttempt(os.id, obs);
-      ui.showToast("Tentativa registrada com data e hora!");
+      btn.disabled = true;
+      btn.textContent = "✓ Salvando tentativa...";
+      st.addAttempt(os.id, obs, "Motoboy");
+      ui.showToast("✓ Tentativa registrada com data e hora!");
       openOrderDetail(os.id);
     });
 
     document.getElementById("btn-salvar-conclusao").addEventListener("click", function () {
+      var btn = this;
+      ui.pulseButton(btn);
       var obs = (document.getElementById("os-observacao").value || "").trim();
       var recovered = document.getElementById("os-equip-recuperado").checked;
       if (!obs && !recovered) {
         ui.showToast("Escreva o que aconteceu ou marque que recuperou o equipamento.");
         return;
       }
+      btn.disabled = true;
+      btn.textContent = "✓ Salvando conclusão...";
       var conclusionId = recovered ? "retirado" : "relato_livre";
-      var result = st.concludeOrder(os.id, conclusionId, null, obs || "Equipamento recuperado");
+      var typedSerials = recovered ? readTypedSerials() : [];
+      var detailsObj = recovered ? { seriais: typedSerials } : null;
+      st.concludeOrder(os.id, conclusionId, detailsObj, obs || "Equipamento recuperado", "Motoboy");
       ui.closeModal();
-      ui.showToast("OS salva: " + (result ? result.os.conclusaoLabel : ""));
+      ui.showToast("✓ OS concluída e salva!");
     });
 
     var btnRemModal = document.getElementById("btn-remover-os-modal");
@@ -567,32 +703,60 @@ window.GigaBoyMotoboy = (function () {
   }
 
   function renderOrderCard(os, ui) {
+    var st = window.GigaBoyState;
     var hasPickup = Boolean(os.enderecoRetirada && os.enderecoRetirada.trim());
     var descShort = String(os.descricaoCompleta || "")
       .replace(/\s+/g, " ")
       .trim();
     if (descShort.length > 95) descShort = descShort.slice(0, 92) + "...";
 
+    var absentVisits = st.getAbsentVisits ? st.getAbsentVisits(os) : [];
+    var absentCount = absentVisits.length;
+    var visitLineHtml = "";
+    if (absentCount > 0) {
+      var prevTimes = absentVisits
+        .map(function (v) {
+          var parts = String(v.dataHora || "").split(/[,\s]+/);
+          return (parts[0] ? parts[0].slice(0, 5) : "") + (parts[1] ? " " + parts[1] : "");
+        })
+        .join(", ");
+      visitLineHtml =
+        '<div style="font-size:0.77rem;font-weight:700;color:#b45309;margin-top:2px;">' +
+        "Visitas realizadas: " +
+        absentCount +
+        " de 3" +
+        (prevTimes ? " (" + ui.escapeHtml(prevTimes) + ")" : "") +
+        "</div>";
+    }
+
+    var borderStyle = os.outraUnidade
+      ? ' style="border-left:5px solid #ea580c;background:#fffaf5;"'
+      : hasPickup
+      ? ' style="border-left:4px solid #ff6b00;"'
+      : "";
+
     if (hasPickup) {
       return (
-        '<div class="os-row-min" data-os-id="' + os.id + '" style="border-left:4px solid #ff6b00;">' +
+        '<div class="os-row-min" data-os-id="' + os.id + '"' + borderStyle + ">" +
           '<div style="min-width:0;">' +
             '<div class="os-row-min-addr" style="color:#c2410c;">Retirar em: ' + ui.escapeHtml(os.enderecoRetirada) + "</div>" +
-            '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + " • Cad.: " + ui.escapeHtml(os.rua) + "</div>" +
+            '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + " • " + ui.escapeHtml(os.bairro) + " • Cad.: " + ui.escapeHtml(os.rua) + "</div>" +
             (descShort ? '<div style="font-size:0.78rem;color:#92400e;margin-top:2px;">Desc.: ' + ui.escapeHtml(descShort) + "</div>" : "") +
+            visitLineHtml +
           "</div>" +
-          ui.statusBadgeHtml(os) +
+          '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">' + ui.statusBadgeHtml(os) + "</div>" +
         "</div>"
       );
     }
     return (
-      '<div class="os-row-min" data-os-id="' + os.id + '">' +
+      '<div class="os-row-min" data-os-id="' + os.id + '"' + borderStyle + ">" +
         '<div style="min-width:0;">' +
           '<div class="os-row-min-addr">' + ui.escapeHtml(os.rua) + "</div>" +
-          '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + (os.referencia ? " • " + ui.escapeHtml(os.referencia) : "") + "</div>" +
+          '<div class="os-row-min-client">' + ui.escapeHtml(os.cliente) + " • " + ui.escapeHtml(os.bairro) + (os.referencia ? " • " + ui.escapeHtml(os.referencia) : "") + "</div>" +
           (descShort ? '<div style="font-size:0.78rem;color:#475569;margin-top:2px;">Desc.: ' + ui.escapeHtml(descShort) + "</div>" : "") +
+          visitLineHtml +
         "</div>" +
-        ui.statusBadgeHtml(os) +
+        '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">' + ui.statusBadgeHtml(os) + "</div>" +
       "</div>"
     );
   }
@@ -702,6 +866,17 @@ window.GigaBoyMotoboy = (function () {
       return os.status === "concluida";
     });
 
+    // Separa OS urgentes enviadas por Outras Unidades (fazer hoje!) + separa as que ainda faltam ir hoje das já visitadas hoje!
+    var priorityOpenToday = openOrders.filter(function (os) {
+      return Boolean(os.outraUnidade) && !(st.isVisitedToday && st.isVisitedToday(os));
+    });
+    var openToVisitToday = openOrders.filter(function (os) {
+      return !(st.isVisitedToday && st.isVisitedToday(os));
+    });
+    var openAlreadyVisitedToday = openOrders.filter(function (os) {
+      return Boolean(st.isVisitedToday && st.isVisitedToday(os));
+    });
+
     var hasSearch = q.length > 0;
     var nowMs = Date.now();
     var todayStr = window.GigaBoyData.todayIso();
@@ -730,16 +905,54 @@ window.GigaBoyMotoboy = (function () {
         '<button type="button" class="motoboy-tab ' + (closedPeriod === "todas" ? "active" : "") + '" data-period="todas" style="padding:7px 10px;font-size:0.82rem;">Histórico (' + visitedOrders.length + ")</button>" +
       "</div>";
 
+    var priorityBannerHtml =
+      priorityOpenToday.length > 0
+        ? '<div class="priority-unit-banner">' +
+            '<div class="priority-unit-title">' +
+              '<span>Outras Unidades — Fazer Hoje (' + priorityOpenToday.length + ")</span>" +
+              '<span class="badge badge-hoje">Prioridade</span>' +
+            "</div>" +
+            '<div style="display:flex;flex-direction:column;gap:6px;">' +
+              priorityOpenToday
+                .map(function (os) {
+                  return renderOrderCard(os, ui);
+                })
+                .join("") +
+            "</div>" +
+          "</div>"
+        : "";
+
+    var visitedTodayHtml =
+      openAlreadyVisitedToday.length > 0
+        ? '<div class="visited-today-section">' +
+            '<div class="section-divider-title" style="color:#92400e;">Já visitadas hoje — faltam próximas tentativas (' +
+              openAlreadyVisitedToday.length +
+            ")</div>" +
+            renderBairroGroups(
+              openAlreadyVisitedToday,
+              ui,
+              hasSearch,
+              "visitadas_hoje",
+              false,
+              ""
+            ) +
+          "</div>"
+        : "";
+
     var abertasHtml =
-      '<div class="section-divider-title">OS Abertas — por bairro (' + openOrders.length + ")</div>" +
+      priorityBannerHtml +
+      '<div class="section-divider-title">Para visitar hoje — por bairro (' + openToVisitToday.length + ")</div>" +
       renderBairroGroups(
-        openOrders,
+        openToVisitToday,
         ui,
         hasSearch,
         "abertas",
         true,
-        "Nenhuma OS aberta no momento."
-      );
+        openAlreadyVisitedToday.length > 0
+          ? "Todas as OS abertas de hoje já receberam a visita do dia!"
+          : "Nenhuma OS aberta no momento."
+      ) +
+      visitedTodayHtml;
     var encerradasHtml =
       '<div class="section-divider-title">OS Encerradas — por bairro (' + closedByPeriod.length + ")</div>" +
       (hasSearch ? "" : periodBarHtml) +

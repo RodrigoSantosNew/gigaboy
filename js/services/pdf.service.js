@@ -240,6 +240,7 @@ window.GigaBoyPDF = (function () {
       cpf: cpf,
       telefone: fone,
       rua: addr.rua,
+      rawEnderecoMk: rawEndereco ? rawEndereco.replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim() : "",
       referencia: addr.referencia || "",
       enderecoRetirada: enderecoRetirada || "",
       descricaoCompleta: descricaoCompleta || "",

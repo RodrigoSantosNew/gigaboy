@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateSyncBadge(syncState) {
     if (!btnSyncCloud || !syncState) return;
-    btnSyncCloud.classList.remove("sync-pill-ok", "sync-pill-err");
+    btnSyncCloud.classList.remove("sync-pill-ok", "sync-pill-warn", "sync-pill-err");
     if (syncState.status === "online") {
       btnSyncCloud.textContent = "Nuvem OK ↻";
       btnSyncCloud.classList.add("sync-pill-ok");
@@ -23,6 +23,10 @@ document.addEventListener("DOMContentLoaded", function () {
     } else if (syncState.status === "syncing") {
       btnSyncCloud.textContent = "Sincronizando...";
       btnSyncCloud.title = syncState.message || "Sincronizando...";
+    } else if (syncState.status === "pending") {
+      btnSyncCloud.textContent = "Pendente envio ↻";
+      btnSyncCloud.classList.add("sync-pill-warn");
+      btnSyncCloud.title = syncState.message || "Salvo no celular — toque para reenviar quando tiver 4G";
     } else if (syncState.status === "error") {
       btnSyncCloud.textContent = "Erro Nuvem ↻";
       btnSyncCloud.classList.add("sync-pill-err");
@@ -206,11 +210,19 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  // Atualiza automaticamente com a nuvem a cada 15s (sem atrapalhar quando um modal ou campo estiver aberto!)
+  // Feedback tátil global para qualquer botão clicado no sistema!
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest(".btn, .switch-btn, .motoboy-tab, .stat-card, .btn-reset") : null;
+    if (btn && !btn.disabled && window.GigaBoyUI && window.GigaBoyUI.pulseButton) {
+      window.GigaBoyUI.pulseButton(btn);
+    }
+  });
+
+  // Atualiza automaticamente com a nuvem a cada 15s usando checagem leve (< 1 KB) pra economizar 4G!
   setInterval(function () {
     if (!window.GigaBoyAuth.getSession()) return;
     if (!isUserTypingOrModalOpen() && window.GigaBoyState.syncFromCloud) {
-      window.GigaBoyState.syncFromCloud();
+      window.GigaBoyState.syncFromCloud({ checkMetaFirst: true });
     }
   }, 15000);
 

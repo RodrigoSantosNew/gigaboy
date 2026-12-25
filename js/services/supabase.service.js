@@ -219,6 +219,29 @@ window.GigaBoySupabase = (function () {
       });
   }
 
+  // Checagem super leve (< 1 KB) pra ver se alguma OS mudou antes de baixar tudo no 4G!
+  function fetchOrdersMeta() {
+    if (!isConnected()) return Promise.resolve({ ok: false, error: "Não conectado na nuvem" });
+    return fetchWithAuth("/rest/v1/orders?select=id,updated_at&order=updated_at.desc")
+      .then(function (r) {
+        if (!r || !r.ok) {
+          return { ok: false, error: "Erro ao checar atualizações" };
+        }
+        return r.json().then(function (rows) {
+          var list = Array.isArray(rows) ? rows : [];
+          var sig = list
+            .map(function (row) {
+              return row.id + ":" + (row.updated_at || "");
+            })
+            .join("|");
+          return { ok: true, count: list.length, signature: sig };
+        });
+      })
+      .catch(function () {
+        return { ok: false, error: "Falha de rede" };
+      });
+  }
+
   // Baixa todas as OS da nuvem
   function fetchOrders() {
     if (!isConnected()) return Promise.resolve({ ok: false, error: "Não conectado na nuvem" });
@@ -425,6 +448,12 @@ window.GigaBoySupabase = (function () {
   }
 
   function isConnected() {
+    if (window.location) {
+      var h = window.location.hostname || "";
+      if ((h === "127.0.0.1" || h === "localhost") && window.location.search.indexOf("preview=1") !== -1) {
+        return false;
+      }
+    }
     var t = getTokens();
     return Boolean(t && t.access_token);
   }
@@ -432,8 +461,10 @@ window.GigaBoySupabase = (function () {
   return {
     onStatusChange: onStatusChange,
     getSyncState: getSyncState,
+    setSyncState: setSyncState,
     signIn: signIn,
     signOut: signOut,
+    fetchOrdersMeta: fetchOrdersMeta,
     fetchOrders: fetchOrders,
     upsertOrder: upsertOrder,
     upsertOrdersBatch: upsertOrdersBatch,

@@ -1,5 +1,5 @@
 // SERVICE WORKER: Deixa o GigaBoy instalável no celular como app (PWA) e sempre puxa a versão mais nova quando online!
-var CACHE_NAME = "gigaboy-pwa-v7";
+var CACHE_NAME = "gigaboy-pwa-v13";
 var SHELL_FILES = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ var SHELL_FILES = [
   "./js/services/supabase.service.js",
   "./js/models/auth.model.js",
   "./js/models/order.model.js",
+  "./js/vendor/pdf.min.js",
   "./js/services/pdf.service.js",
   "./js/services/csv.service.js",
   "./js/views/ui.view.js",
